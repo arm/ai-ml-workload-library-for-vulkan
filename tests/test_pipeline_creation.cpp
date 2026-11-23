@@ -29,10 +29,15 @@ TEST_P(PipelineCreationTest, PipelineCreationFailureCleansUpReturnedHandle) {
     auto workload = makeWorkload();
     PipelineCreationHook hook(device);
     hook.result = VK_ERROR_OUT_OF_HOST_MEMORY;
+    EXPECT_CALL(hook.pipelineDestroyed, Call(testing::_)).WillOnce([&](VkPipeline pipeline) {
+        ASSERT_EQ(hook.calls.size(), 1u);
+        EXPECT_NE(pipeline, VK_NULL_HANDLE);
+        EXPECT_EQ(pipeline, hook.calls[0].pipeline);
+    });
     Session session(context, workload);
     EXPECT_THROW(session.configure(), vk::OutOfHostMemoryError);
     EXPECT_EQ(hook.calls.size(), 1u);
-    EXPECT_EQ(hook.destructions, 1u);
+    EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
 }
 
 TEST_P(PipelineCreationTest, CompileRequiredAllowsRetry) {
@@ -42,6 +47,7 @@ TEST_P(PipelineCreationTest, CompileRequiredAllowsRetry) {
         SCOPED_TRACE(::testing::Message() << "failOnCompileRequired=" << policy);
         PipelineCreationHook hook(device);
         hook.result = VK_PIPELINE_COMPILE_REQUIRED;
+        EXPECT_CALL(hook.pipelineDestroyed, Call(testing::_)).Times(1);
         SessionOptions options;
         options.failOnCompileRequired = policy;
         CompiledExecution compiled(context, workload, options);
@@ -55,7 +61,8 @@ TEST_P(PipelineCreationTest, CompileRequiredAllowsRetry) {
             }
         }
         ASSERT_EQ(hook.calls.size(), 1u);
-        EXPECT_EQ(hook.destructions, 1u);
+        EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
+        EXPECT_CALL(hook.pipelineDestroyed, Call(testing::_)).Times(0);
         EXPECT_EQ(hook.calls[0].failOnCompileRequired, policy);
         {
             // The Vulkan callback reads this result through the registered hook during retry.configure().
@@ -67,7 +74,8 @@ TEST_P(PipelineCreationTest, CompileRequiredAllowsRetry) {
         ASSERT_EQ(hook.calls.size(), 2u);
         EXPECT_EQ(hook.calls[1].failOnCompileRequired, policy);
         // Successful pipelines belong to the shared compiled state, not the Session.
-        EXPECT_EQ(hook.destructions, 1u);
+        EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
+        EXPECT_CALL(hook.pipelineDestroyed, Call(hook.calls[1].pipeline)).Times(1);
     }
 }
 
@@ -173,20 +181,23 @@ TEST_P(PipelineCreationTest, PipelineReportsSurviveCreatorDestructionAndReuse) {
     PipelineCreationHook hook(device);
     SessionOptions options;
     options.collectPipelineCreationFeedback = true;
+    EXPECT_CALL(hook.pipelineDestroyed, Call(testing::_)).Times(0);
     CompiledExecution compiled(context, workload, options);
     const auto executable = workload.executable(0);
     {
         Session creator(context, workload, compiled);
         ASSERT_NO_THROW(creator.configure());
     }
-    EXPECT_EQ(hook.destructions, 0u);
+
     Session reuse(context, workload, compiled);
     ASSERT_TRUE(reuse.pipelineCreationReport(executable));
     EXPECT_EQ(reuse.pipelineCreationReport(executable)->pipelineFeedback.duration, 123u);
     ASSERT_NO_THROW(reuse.configure());
     ASSERT_TRUE(reuse.pipelineCreationReport(executable));
     EXPECT_EQ(reuse.pipelineCreationReport(executable)->pipelineFeedback.duration, 123u);
-    EXPECT_EQ(hook.calls.size(), 1u);
+    ASSERT_EQ(hook.calls.size(), 1u);
+    EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
+    EXPECT_CALL(hook.pipelineDestroyed, Call(hook.calls[0].pipeline)).Times(1);
 }
 
 INSTANTIATE_TEST_SUITE_P(WorkloadKinds, PipelineCreationTest,

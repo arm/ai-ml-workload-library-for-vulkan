@@ -8,6 +8,8 @@
 
 #include "mlworkloadlib/session.hpp"
 
+#include <gmock/gmock.h>
+
 #include <functional>
 
 namespace mlsdk::workloadlib::test {
@@ -31,7 +33,8 @@ class PipelineCreationHook {
     PipelineCreationHook &operator=(PipelineCreationHook &&) = delete;
 
     VkResult result = VK_SUCCESS;
-    unsigned destructions = 0;
+    // Most users inspect creation only; cleanup tests add explicit expectations.
+    testing::NiceMock<testing::MockFunction<void(VkPipeline)>> pipelineDestroyed;
     unsigned failAt = 0;
     bool validFeedback = true;
     bool skipDriverCall = false;
@@ -43,6 +46,7 @@ class PipelineCreationHook {
         bool hasBinary = false;
         bool hasFeedback = false;
         uint32_t stageFeedbackCount = 0;
+        VkPipeline pipeline = VK_NULL_HANDLE;
     };
     std::vector<CreationCall> calls;
 
@@ -95,6 +99,9 @@ class PipelineCreationHook {
         auto info = *infos;
         info.flags &= ~policyMask;
         const auto driverResult = driverCall(&info);
+        if (driverResult == VK_SUCCESS) {
+            calls.back().pipeline = pipelines[0];
+        }
         recordAndPopulateFeedback(infos->pNext);
         return driverResult == VK_SUCCESS && (!failAt || failAt == calls.size()) ? result : driverResult;
     }
@@ -127,7 +134,7 @@ class PipelineCreationHook {
 
     static VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, VkPipeline pipeline,
                                               const VkAllocationCallbacks *allocator) {
-        ++active_->destructions;
+        active_->pipelineDestroyed.Call(pipeline);
         active_->destroy_.original()(device, pipeline, allocator);
     }
 

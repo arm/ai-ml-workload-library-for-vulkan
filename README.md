@@ -54,6 +54,13 @@ For more command line options, see the help output:
 python3 scripts/build.py --help
 ```
 
+## Unit test dependencies
+
+Building unit tests (`ML_WORKLOAD_LIB_BUILD_TESTS=ON`) requires both GoogleTest
+and GoogleMock. Set `GTEST_PATH` to the googletest source tree with
+`BUILD_GMOCK=ON`, or install both libraries for discovery through
+`find_package(GTest)`.
+
 ## Build-tree usage
 
 Enable the library when configuring the standalone project:
