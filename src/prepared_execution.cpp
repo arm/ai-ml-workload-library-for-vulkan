@@ -11,7 +11,10 @@
 
 #include "mlworkloadlib/prepared_execution.hpp"
 
+#include <vulkan/vulkan_beta.h>
+
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -364,6 +367,20 @@ void validateBoundMemoryInfo(const Workload &workload, uint32_t resourceIndex, B
     }
 }
 
+#ifdef VK_ARM_tensors2
+vk::MemoryRequirements tensorPlaneMemoryRequirements(const ContextView &contextView, vk::TensorARM tensor,
+                                                     uint32_t planeIndex) {
+    const VkTensorPlaneInfoARM plane{VK_STRUCTURE_TYPE_TENSOR_PLANE_INFO_ARM, nullptr, planeIndex};
+    const VkTensorMemoryRequirementsInfoARM query{VK_STRUCTURE_TYPE_TENSOR_MEMORY_REQUIREMENTS_INFO_ARM, &plane,
+                                                  static_cast<VkTensorARM>(tensor)};
+    VkMemoryRequirements2 requirements{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, nullptr, {}};
+    contextView.device.get().getDispatcher()->vkGetTensorMemoryRequirementsARM(
+        static_cast<VkDevice>(*contextView.device.get()), &query, &requirements);
+    return requirements.memoryRequirements;
+}
+
+#endif
+
 template <typename BoundResources>
 const typename BoundResources::value_type *findBoundResource(const BoundResources &boundResources,
                                                              uint32_t resourceIndex,
@@ -435,6 +452,7 @@ PreparedExecution::Impl::Impl(Session &sessionIn, const BindingSet &bindingsIn) 
 void PreparedExecution::Impl::addBindingSetResources(const BindingSet::Impl &bindingState) {
     for (const auto &[resourceIndex, tensorBindingInfo] : bindingState.tensorBindingsByResourceIndex) {
         validateBoundMemoryInfo(sessionImpl.workload, resourceIndex, tensorBindingInfo.memory);
+        validateCallerOwnedTensor(resourceIndex, tensorBindingInfo.tensor);
         addBoundTensor(tensorBindingInfo, descBindingForResource(sessionImpl.workload, resourceIndex));
     }
     for (const auto &[resourceIndex, bufferBindingInfo] : bindingState.bufferBindingsByResourceIndex) {
@@ -461,6 +479,34 @@ void PreparedExecution::Impl::addBoundPushConstants(const BindingSet::Impl &bind
         }
     }
     pushConstantsByExecutableIndex = bindingState.pushConstantsByExecutableIndex;
+}
+
+void PreparedExecution::Impl::validateCallerOwnedTensor(uint32_t resourceIndex, vk::TensorARM tensor) const {
+    const auto &resource = workloadImpl(sessionImpl.workload).resources.at(resourceIndex);
+    const auto &metadata = detail::tensorMetadata(resource);
+#ifdef VK_ARM_tensors2
+    if (metadata.scaledTensorConfig) {
+        constexpr uint32_t planeCount = 2;
+        const auto &valueStrides = sessionImpl.tensorStrides(resourceIndex);
+        if (metadata.scaleShape.empty()) {
+            throw std::runtime_error("Scaled tensor resource has incomplete workload metadata");
+        }
+        (void)detail::validateScaledTensorRuntimeMetadata(resource.format, resource.shape, valueStrides,
+                                                          metadata.scaleShape, *metadata.scaledTensorConfig);
+        for (uint32_t planeIndex = 0; planeIndex < planeCount; ++planeIndex) {
+            const auto requirements = tensorPlaneMemoryRequirements(sessionImpl.contextView, tensor, planeIndex);
+            if (requirements.size == 0 || requirements.alignment == 0 || requirements.memoryTypeBits == 0) {
+                throw std::runtime_error("Scaled tensor resource " + std::to_string(resourceIndex) +
+                                         " has invalid plane " + std::to_string(planeIndex) + " requirements");
+            }
+        }
+    }
+#else
+    (void)tensor;
+    if (metadata.scaledTensorConfig) {
+        throw std::runtime_error("Scaled tensor binding requires VK_ARM_tensors2 headers");
+    }
+#endif
 }
 
 void PreparedExecution::Impl::addBoundTensor(TensorBindingInfo tensorBindingInfo, DescriptorBinding descBinding) {
