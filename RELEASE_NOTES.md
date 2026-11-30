@@ -8,6 +8,8 @@
 
 - Fixed VGF graph constant bindings to preserve graph constant IDs separately
   from constant-table indices when creating Vulkan® data-graph pipelines.
+- Stop GLSL compilation when compiler process initialization fails and finalize
+  the process only after successful initialization.
 
 ### Breaking API Changes
 
