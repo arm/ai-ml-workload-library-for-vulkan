@@ -13,4 +13,14 @@ if(NOT TARGET GTest::gtest_main)
     endif()
 endif()
 
+# A GoogleTest package may omit GoogleMock, even when GTest_FOUND is true.
+foreach(required_target IN ITEMS GTest::gtest_main GTest::gmock)
+    if(NOT TARGET ${required_target})
+        message(FATAL_ERROR
+            "Unit tests require GoogleTest and GoogleMock. Missing target: ${required_target}. "
+            "Set GTEST_PATH to the googletest source tree with BUILD_GMOCK=ON, "
+            "or install both libraries.")
+    endif()
+endforeach()
+
 include(GoogleTest)

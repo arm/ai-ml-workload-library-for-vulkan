@@ -1320,9 +1320,10 @@ TEST_F(VgfSessionExecutionTest, MultiExecutablePipelineFailurePublishesNoPartial
     PipelineCreationHook hook(device);
     hook.failAt = 2;
     hook.result = VK_PIPELINE_COMPILE_REQUIRED;
+    EXPECT_CALL(hook.pipelineDestroyed, Call(::testing::_)).Times(2);
     EXPECT_THROW(session.configure(), vk::SystemError);
     ASSERT_EQ(hook.calls.size(), 2u);
-    EXPECT_EQ(hook.destructions, 2u);
+    EXPECT_TRUE(::testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
     for (uint32_t i = 0; i < 2; ++i) {
         EXPECT_TRUE(hook.calls[i].hasFeedback);
         EXPECT_EQ(hook.calls[i].stageFeedbackCount, workload.executable(i).type() == ExecutableKind::Compute ? 1u : 0u);
