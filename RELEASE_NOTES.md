@@ -28,6 +28,8 @@
 - **Breaking build change.** Source builds now require CMake 3.31 or later
   and Ninja 1.11 or later. Standalone documentation builds also require
   CMake 3.31 or later.
+- Adopted the checked VGF `MemoryMap` API for file-backed imports while retaining
+  the existing public workload factory and error behavior.
 - Aligned CMake Python discovery with the interpreter running `scripts/build.py`
   to prevent build and test Python version mismatches.
 - Locked development tooling with `uv.lock` in place of the tooling
