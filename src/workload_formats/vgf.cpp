@@ -191,9 +191,12 @@ uint32_t addDecodedResource(WorkloadBuilder &builder, const vgflib::ModelResourc
     switch (kind) {
     case ResourceKind::Tensor:
         // Constants retain tensor metadata without adding a descriptor binding.
+        // Other tensors derive their usage from the segments that bind them.
         return builder.addTensorResource({}, role, descriptorType, format, std::move(shape), std::move(stride),
                                          elementCount, aliasGroupId, requiresBoundMemoryInfo,
-                                         vk::TensorUsageFlagBitsARM::eDataGraph, std::move(scaledTensorConfig));
+                                         role == Resource::Role::Constant ? vk::TensorUsageFlagBitsARM::eDataGraph
+                                                                          : vk::TensorUsageFlagsARM{},
+                                         std::move(scaledTensorConfig));
     case ResourceKind::StorageBuffer:
         return builder.addBufferResource({}, role, *descriptorType, format, std::move(shape), std::move(stride),
                                          elementCount, aliasGroupId, requiresBoundMemoryInfo, 0,
