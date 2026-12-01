@@ -29,14 +29,21 @@ class GlslangProcess {
     GlslangProcess(GlslangProcess &&) = delete;
     GlslangProcess &operator=(GlslangProcess &&) = delete;
 
-    static void ensureInitialized() {
+    static bool ensureInitialized() {
+        // Cache failure too: callers must not compile without a successfully initialized process.
         static const GlslangProcess process;
-        (void)process;
+        return process.initialized_;
     }
 
   private:
-    GlslangProcess() { glslang::InitializeProcess(); }
-    ~GlslangProcess() { glslang::FinalizeProcess(); }
+    GlslangProcess() : initialized_(glslang::InitializeProcess()) {}
+    ~GlslangProcess() {
+        if (initialized_) {
+            glslang::FinalizeProcess();
+        }
+    }
+
+    const bool initialized_;
 };
 
 std::string parsePreprocessorOptions(std::string_view options) {
@@ -65,7 +72,9 @@ std::string compilerLog(glslang::TShader &shader) {
 } // namespace
 
 std::vector<uint32_t> compileGlslComputeToSpirv(const Module &module) {
-    GlslangProcess::ensureInitialized();
+    if (!GlslangProcess::ensureInitialized()) {
+        throw std::runtime_error("Failed to initialize GLSL compiler process");
+    }
 
     constexpr auto language = EShLanguage::EShLangCompute;
     const auto messages = static_cast<EShMessages>(EShMsgDefault | EShMsgVulkanRules | EShMsgSpvRules);
