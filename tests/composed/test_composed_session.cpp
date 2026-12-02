@@ -820,12 +820,20 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacSequenceWithoutLibraryCompos
      * Application-owned resources
      **************************************************************************/
 
-    const Tensor firstInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor secondInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor addOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor graphOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
-    const Tensor subtractInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
-    const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
+    const Tensor firstInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                  vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor secondInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                   vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor addOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                 vk::TensorTilingARM::eLinear,
+                                 vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph);
+    const Tensor graphOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16},
+                                   vk::TensorTilingARM::eLinear,
+                                   vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph);
+    const Tensor subtractInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16},
+                                     vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16}, vk::TensorTilingARM::eLinear,
+                              vk::TensorUsageFlagBitsARM::eShader);
 
     const auto firstInput = makeSmallTensorInput(firstInputTensor.shape, 5);
     const auto secondInput = makeSmallTensorInput(secondInputTensor.shape, 13);
@@ -908,12 +916,20 @@ TEST_F(ComposedSessionExecutionTest, RecordSacMultiSegmentVgfSacSequenceWithoutL
      * Application-owned resources
      **************************************************************************/
 
-    const Tensor firstInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor secondInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor addOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor graphOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
-    const Tensor subtractInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
-    const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
+    const Tensor firstInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                  vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor secondInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                   vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor addOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                 vk::TensorTilingARM::eLinear,
+                                 vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph);
+    const Tensor graphOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16},
+                                   vk::TensorTilingARM::eLinear,
+                                   vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph);
+    const Tensor subtractInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16},
+                                     vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16}, vk::TensorTilingARM::eLinear,
+                              vk::TensorUsageFlagBitsARM::eShader);
 
     const auto firstInput = makeSmallTensorInput(firstInputTensor.shape, 19);
     const auto secondInput = makeSmallTensorInput(secondInputTensor.shape, 23);
@@ -998,13 +1014,21 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSagSacSequenceWithoutLibraryCom
      * Application-owned resources
      **************************************************************************/
 
-    const Tensor firstInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor secondInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
-    const Tensor sacAddOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
+    const Tensor firstInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                  vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor secondInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                   vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor sacAddOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16},
+                                    vk::TensorTilingARM::eLinear,
+                                    vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph);
     const Tensor vgfOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
-    const Tensor sagOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
-    const Tensor subtractInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
-    const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
+    const Tensor sagOutputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16},
+                                 vk::TensorTilingARM::eLinear,
+                                 vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph);
+    const Tensor subtractInputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16},
+                                     vk::TensorTilingARM::eLinear, vk::TensorUsageFlagBitsARM::eShader);
+    const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16}, vk::TensorTilingARM::eLinear,
+                              vk::TensorUsageFlagBitsARM::eShader);
 
     const auto firstInput = makeSmallTensorInput(firstInputTensor.shape, 31);
     const auto secondInput = makeSmallTensorInput(secondInputTensor.shape, 37);
