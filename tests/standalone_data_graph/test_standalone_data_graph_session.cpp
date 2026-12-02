@@ -39,14 +39,25 @@ class StandaloneDataGraphSessionExecutionTest : public RuntimeSessionExecutionTe
 #ifdef VK_ARM_tensors2
 class ScaledTensorSessionExecutionTest : public StandaloneDataGraphSessionExecutionTest {
     void SetUp() override {
+#    ifdef VK_EXT_shader_ocp_microscaling_types
+        vk::PhysicalDeviceShaderOCPMicroscalingTypesFeaturesEXT microscaling;
+        microscaling.shaderFloat8UnsignedE8M0 = true;
+        vk::PhysicalDeviceShaderFloat8FeaturesEXT float8;
+        float8.shaderFloat8 = true;
+        float8.pNext = &microscaling;
         vk::PhysicalDeviceTensors2FeaturesARM tensorFeatures;
         tensorFeatures.tensorBlockScaled = true;
+        tensorFeatures.pNext = &float8;
         RuntimeContextDeviceRequirements requirements;
-        requirements.requiredDeviceExtensions = {VK_ARM_TENSORS_2_EXTENSION_NAME};
+        requirements.requiredDeviceExtensions = {VK_ARM_TENSORS_2_EXTENSION_NAME, VK_EXT_SHADER_FLOAT8_EXTENSION_NAME,
+                                                 VK_EXT_SHADER_OCP_MICROSCALING_TYPES_EXTENSION_NAME};
         requirements.deviceFeaturePNext = &tensorFeatures;
         if (!initialize(requirements)) {
-            GTEST_SKIP() << "No Vulkan device with block-scaled data graph support";
+            GTEST_SKIP() << "No Vulkan device with block-scaled FP8/E8M0 graph shader support";
         }
+#    else
+        GTEST_SKIP() << "Scaled graph constants require E8M0 shader feature headers";
+#    endif
     }
 };
 
@@ -159,7 +170,7 @@ TEST(DataGraphPipelineCreateInfoTest, NeuralStatisticsPreserveShaderModuleCreate
 }
 
 #ifdef VK_ARM_tensors2
-TEST_F(StandaloneDataGraphSessionExecutionTest, ForwardsOneLogicalScaledDescriptionPerGraphBinding) {
+TEST_F(ScaledTensorSessionExecutionTest, ForwardsOneLogicalScaledDescriptionPerGraphBinding) {
     const auto workload =
         Workload::fromDataGraph(makeScaledPassthroughDescription(vk::TensorUsageFlagBitsARM::eTransferSrc));
     auto context = wrappedContext();
