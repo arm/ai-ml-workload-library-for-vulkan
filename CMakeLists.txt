@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.31)
 project(MLWorkloadLibraryForVulkan
     DESCRIPTION "ML Workload Library for Vulkan"
     LANGUAGES CXX C)
