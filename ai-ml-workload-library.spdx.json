@@ -3,9 +3,9 @@
   "spdxVersion": "SPDX-2.3",
   "name": "ai-ml-workload-library",
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/ai-ml-workload-library-4cd619ef183d5a83bb73",
+  "documentNamespace": "https://spdx.org/spdxdocs/ai-ml-workload-library-783fefc84ce37930ee9c",
   "creationInfo": {
-    "created": "2026-11-02T08:12:32Z",
+    "created": "2026-12-02T14:42:27Z",
     "creators": [
       "Organization: Arm Limited",
       "Tool: mlsdk-source-sbom-generator"
@@ -21,16 +21,6 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "Copyright (c) Arm Limited"
-    },
-    {
-      "SPDXID": "SPDXRef-argparse",
-      "name": "p-ranav/argparse",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "MIT",
-      "copyrightText": "NOASSERTION",
-      "versionInfo": "v3.2"
     },
     {
       "SPDXID": "SPDXRef-component-vgf-lib",
@@ -70,26 +60,6 @@
       "licenseDeclared": "BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 AND (GPL-3.0-or-later WITH Bison-exception-2.2) AND AML-glslang AND MIT-Khronos-old",
       "copyrightText": "NOASSERTION",
       "versionInfo": "vulkan-sdk-1.4.357.0"
-    },
-    {
-      "SPDXID": "SPDXRef-json",
-      "name": "nlohmann/json",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "MIT",
-      "copyrightText": "NOASSERTION",
-      "versionInfo": "v3.12.0"
-    },
-    {
-      "SPDXID": "SPDXRef-pybind11",
-      "name": "pybind/pybind11",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "BSD-3-Clause",
-      "copyrightText": "NOASSERTION",
-      "versionInfo": "v3.1.0"
     },
     {
       "SPDXID": "SPDXRef-submodule-directxshadercompiler-directx-headers",
@@ -141,11 +111,6 @@
     {
       "spdxElementId": "SPDXRef-component-workload-lib",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-argparse"
-    },
-    {
-      "spdxElementId": "SPDXRef-component-workload-lib",
-      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-component-vgf-lib"
     },
     {
@@ -162,16 +127,6 @@
       "spdxElementId": "SPDXRef-component-workload-lib",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-glslang"
-    },
-    {
-      "spdxElementId": "SPDXRef-component-workload-lib",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-json"
-    },
-    {
-      "spdxElementId": "SPDXRef-component-workload-lib",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pybind11"
     },
     {
       "spdxElementId": "SPDXRef-component-workload-lib",
