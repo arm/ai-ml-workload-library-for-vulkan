@@ -45,6 +45,8 @@
   tensors, including unaliased intermediates. `TensorAllocation::planeMemory()`
   exposes each plane's memory, while `memory()` rejects scaled tensors. Scaled
   alias groups are rejected.
+- Added experimental support for preparing caller-owned block-scaled tensors
+  whose value and scale planes are already bound.
 - Added session-wide compilation policy and shared per-executable pipeline creation reports.
 - Added executable pipeline cache overrides through `Session::setExecutableOptions()`,
   including explicit disabling of the session default cache.

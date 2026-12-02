@@ -77,6 +77,7 @@ struct PreparedExecution::Impl {
      **************************************************************************/
 
     void addBindingSetResources(const BindingSet::Impl &bindingState);
+    void validateCallerOwnedTensor(uint32_t resourceIndex, vk::TensorARM tensor) const;
     void addBoundTensor(TensorBindingInfo tensorBindingInfo, DescriptorBinding descBinding);
     void addBoundBuffer(BufferBindingInfo bufferBindingInfo, DescriptorBinding descBinding);
     void addBoundImage(ImageBindingInfo imageBindingInfo, DescriptorBinding descBinding);

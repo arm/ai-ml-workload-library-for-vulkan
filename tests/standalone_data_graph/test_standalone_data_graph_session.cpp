@@ -14,6 +14,7 @@
 #include "mlworkloadlib_utils/application_context.hpp"
 #include "mlworkloadlib_utils/mapped_device_memory.hpp"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <vulkan/vulkan_beta.h>
 #include <vulkan/vulkan_core.h>
@@ -36,8 +37,7 @@ using namespace mlsdk::workloadlib::test;
 class StandaloneDataGraphSessionExecutionTest : public RuntimeSessionExecutionTest {};
 
 #ifdef VK_ARM_tensors2
-class ScaledGraphConstantExecutionTest : public StandaloneDataGraphSessionExecutionTest,
-                                         public ::testing::WithParamInterface<vk::Format> {
+class ScaledTensorSessionExecutionTest : public StandaloneDataGraphSessionExecutionTest {
     void SetUp() override {
         vk::PhysicalDeviceTensors2FeaturesARM tensorFeatures;
         tensorFeatures.tensorBlockScaled = true;
@@ -48,6 +48,80 @@ class ScaledGraphConstantExecutionTest : public StandaloneDataGraphSessionExecut
             GTEST_SKIP() << "No Vulkan device with block-scaled data graph support";
         }
     }
+};
+
+class ScaledGraphConstantExecutionTest : public ScaledTensorSessionExecutionTest,
+                                         public ::testing::WithParamInterface<vk::Format> {};
+
+class CallerOwnedScaledTensor {
+  public:
+    explicit CallerOwnedScaledTensor(const ContextView &context,
+                                     vk::TensorUsageFlagsARM usage = vk::TensorUsageFlagBitsARM::eDataGraph) {
+        const auto &device = context.device.get();
+        constexpr int64_t valueExtent = 64;
+        constexpr int64_t scaleExtent = 2;
+        const std::array<vk::TensorPlaneARM, 2> planeTypes{vk::TensorPlaneARM::eValues, vk::TensorPlaneARM::eScales};
+        const std::array<vk::TensorDescriptionARM, 2> planes{{
+            {vk::TensorTilingARM::eLinear, vk::Format::eR8SfloatFpencodingFloat8E4M3ARM, 1, &valueExtent, nullptr,
+             usage},
+            {vk::TensorTilingARM::eLinear, vk::Format::eR8UfloatFpencodingFloat8Unsignede8M0ARM, 1, &scaleExtent,
+             nullptr, usage},
+        }};
+        const vk::BlockScaledTensorDescriptionARM scaled(vk::TensorBlockScalingSchemeARM::ePlanarOcpMicroscaling, 2,
+                                                         planeTypes.data(), planes.data());
+        vk::TensorCreateInfoARM createInfo({}, nullptr, vk::SharingMode::eExclusive);
+        createInfo.pNext = &scaled;
+        tensor_ = vk::raii::TensorARM(device, createInfo);
+        for (uint32_t plane = 0; plane < memory_.size(); ++plane) {
+            const vk::TensorPlaneInfoARM selector(plane);
+            const auto requirements = device.getTensorMemoryRequirementsARM({*tensor_, &selector}).memoryRequirements;
+            const auto memoryType = detail::findMemoryType(context.physicalDevice.get(), requirements.memoryTypeBits,
+                                                           vk::MemoryPropertyFlagBits::eHostVisible |
+                                                               vk::MemoryPropertyFlagBits::eHostCoherent);
+            memory_[plane] = vk::raii::DeviceMemory(device, {requirements.size, memoryType});
+            device.bindTensorMemoryARM({{*tensor_, *memory_[plane], 0, &selector}});
+        }
+    }
+
+    vk::TensorARM handle() const { return *tensor_; }
+
+  private:
+    std::array<vk::raii::DeviceMemory, 2> memory_{{nullptr, nullptr}};
+    vk::raii::TensorARM tensor_{nullptr};
+};
+
+class ScaledTensorRequirementsHook {
+  public:
+    explicit ScaledTensorRequirementsHook(const vk::raii::Device &device)
+        : hook_(device, &vk::raii::detail::DeviceDispatcher::vkGetTensorMemoryRequirementsARM, get) {
+        active_ = this;
+    }
+    ~ScaledTensorRequirementsHook() { active_ = nullptr; }
+
+    bool invalidateScale = false;
+
+  private:
+    static VKAPI_ATTR void VKAPI_CALL get(VkDevice device, const VkTensorMemoryRequirementsInfoARM *info,
+                                          VkMemoryRequirements2 *requirements) {
+        auto &hook = *active_;
+        hook.hook_.original()(device, info, requirements);
+        if (hook.tensor_ == VK_NULL_HANDLE) {
+            hook.tensor_ = info->tensor;
+        }
+        if (info->tensor != hook.tensor_) {
+            return;
+        }
+        ++requirements->memoryRequirements.size;
+        const auto *plane = static_cast<const VkTensorPlaneInfoARM *>(info->pNext);
+        if (hook.invalidateScale && plane != nullptr && plane->sType == VK_STRUCTURE_TYPE_TENSOR_PLANE_INFO_ARM &&
+            plane->planeIndex == 1) {
+            requirements->memoryRequirements.memoryTypeBits = 0;
+        }
+    }
+
+    VkTensorARM tensor_ = VK_NULL_HANDLE;
+    ScopedDispatcherHook<PFN_vkGetTensorMemoryRequirementsARM> hook_;
+    inline static thread_local ScaledTensorRequirementsHook *active_ = nullptr;
 };
 #endif
 
@@ -85,6 +159,64 @@ TEST(DataGraphPipelineCreateInfoTest, NeuralStatisticsPreserveShaderModuleCreate
 }
 
 #ifdef VK_ARM_tensors2
+TEST_F(StandaloneDataGraphSessionExecutionTest, ForwardsOneLogicalScaledDescriptionPerGraphBinding) {
+    const auto workload =
+        Workload::fromDataGraph(makeScaledPassthroughDescription(vk::TensorUsageFlagBitsARM::eTransferSrc));
+    auto context = wrappedContext();
+    PipelineCreationHook hook(device);
+    hook.skipDriverCall = true;
+    hook.inspectGraph = [](const VkDataGraphPipelineCreateInfoARM &info) {
+        ASSERT_EQ(info.resourceInfoCount, 2u);
+        ASSERT_NE(info.pResourceInfos, nullptr);
+        for (uint32_t resourceIndex = 0; resourceIndex < info.resourceInfoCount; ++resourceIndex) {
+            const auto *scaled =
+                static_cast<const VkBlockScaledTensorDescriptionARM *>(info.pResourceInfos[resourceIndex].pNext);
+            ASSERT_NE(scaled, nullptr);
+            ASSERT_EQ(scaled->sType, VK_STRUCTURE_TYPE_BLOCK_SCALED_TENSOR_DESCRIPTION_ARM);
+            EXPECT_EQ(scaled->blockScalingScheme, VK_TENSOR_BLOCK_SCALING_SCHEME_PLANAR_OCP_MICROSCALING_ARM);
+            ASSERT_EQ(scaled->planeCount, 2u);
+            ASSERT_NE(scaled->pPlaneTypes, nullptr);
+            ASSERT_NE(scaled->pPlaneDescriptions, nullptr);
+            EXPECT_EQ(scaled->pPlaneTypes[0], VK_TENSOR_PLANE_VALUES_ARM);
+            EXPECT_EQ(scaled->pPlaneTypes[1], VK_TENSOR_PLANE_SCALES_ARM);
+            EXPECT_EQ(scaled->pPlaneDescriptions[0].format, VK_FORMAT_R8_SFLOAT_FPENCODING_FLOAT8E4M3_ARM);
+            EXPECT_EQ(scaled->pPlaneDescriptions[1].format, VK_FORMAT_R8_UFLOAT_FPENCODING_FLOAT8UNSIGNEDE8M0_ARM);
+            for (uint32_t plane = 0; plane < scaled->planeCount; ++plane) {
+                const auto &description = scaled->pPlaneDescriptions[plane];
+                EXPECT_EQ(description.usage, VK_TENSOR_USAGE_TRANSFER_SRC_BIT_ARM | VK_TENSOR_USAGE_DATA_GRAPH_BIT_ARM);
+                ASSERT_EQ(description.dimensionCount, 1u);
+                ASSERT_NE(description.pDimensions, nullptr);
+                EXPECT_EQ(description.pDimensions[0], plane == 0 ? 64 : 2);
+            }
+        }
+    };
+    Session session(context, workload);
+    EXPECT_THROW(session.configure(), vk::SystemError);
+    ASSERT_EQ(hook.calls.size(), 1u);
+}
+
+TEST_F(ScaledTensorSessionExecutionTest, ValidatesCallerOwnedScaledTensorBindings) {
+    const auto workload = Workload::fromDataGraph(makeScaledPassthroughDescription());
+    auto context = wrappedContext();
+    Session session(context, workload);
+    session.configure();
+
+    // Model larger requirements for the input's extra usage, during allocation and preparation.
+    ScaledTensorRequirementsHook hook(device);
+    const CallerOwnedScaledTensor input(context.contextView(), vk::TensorUsageFlagBitsARM::eDataGraph |
+                                                                   vk::TensorUsageFlagBitsARM::eTransferSrc |
+                                                                   vk::TensorUsageFlagBitsARM::eTransferDst);
+    const CallerOwnedScaledTensor output(context.contextView());
+    auto bindings = session.createBindingSet();
+    bindings.bindTensor(workload.resource(0), {input.handle()});
+    bindings.bindTensor(workload.resource(1), {output.handle()});
+    EXPECT_NO_THROW((void)session.prepare(bindings));
+
+    hook.invalidateScale = true;
+    EXPECT_THAT([&] { (void)session.prepare(bindings); },
+                testing::ThrowsMessage<std::runtime_error>(testing::HasSubstr("has invalid plane 1 requirements")));
+}
+
 class ScaledGraphConstantSubmissionTest : public StandaloneDataGraphSessionExecutionTest,
                                           public ::testing::WithParamInterface<vk::Format> {};
 
