@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -38,6 +39,62 @@ using namespace mlsdk::workloadlib::test;
 /*******************************************************************************
  * Positive coverage
  *******************************************************************************/
+
+TEST(VgfWorkload, ImportsMetadataFromFourByteAlignedStorage) {
+    const auto data = writeVgf([](Encoder &encoder) {
+        const auto input = encoder.AddInputResource(VK_DESCRIPTOR_TYPE_TENSOR_ARM, VK_FORMAT_R32_SINT, {4}, {4});
+        const auto slot = encoder.AddBindingSlot(0, input);
+        encoder.AddModelSequenceInputsOutputs({slot}, {"input"});
+    });
+    // VGF tables can be four-byte aligned even when they contain int64 metadata.
+    // Exercise both possible placements relative to an eight-byte boundary.
+    for (const size_t offset : {size_t{0}, size_t{4}}) {
+        SCOPED_TRACE(offset);
+        std::vector<uint64_t> storage((data.size() + offset + 7) / 8);
+        auto *bytes = reinterpret_cast<std::byte *>(storage.data()) + offset;
+        std::memcpy(bytes, data.data(), data.size());
+        const auto workload = Workload::fromVGF({bytes, data.size()});
+        const auto requirements = workload.resource(0).requirements().asTensor();
+        ASSERT_EQ(requirements.shape().size(), 1u);
+        EXPECT_EQ(requirements.shape()[0], 4);
+        ASSERT_EQ(requirements.stride().size(), 1u);
+        EXPECT_EQ(requirements.stride()[0], 4);
+    }
+}
+
+TEST(VgfWorkload, ImportsScalarTensorResourcesAsOneElementTensors) {
+    const auto data = writeVgf([](Encoder &encoder) {
+        encoder.AddInputResource(VK_DESCRIPTOR_TYPE_TENSOR_ARM, VK_FORMAT_R32_SINT, {}, {});
+        encoder.AddOutputResource(VK_DESCRIPTOR_TYPE_TENSOR_ARM, VK_FORMAT_R32_SINT, {}, {});
+        encoder.AddIntermediateResource(VK_DESCRIPTOR_TYPE_TENSOR_ARM, VK_FORMAT_R32_SINT, {}, {});
+    });
+    const auto workload = Workload::fromVGF(asVgfBytes(data));
+    for (const auto resource : workload.resources()) {
+        const auto requirements = resource.requirements().asTensor();
+        ASSERT_EQ(requirements.shape().size(), 1u);
+        EXPECT_EQ(requirements.shape()[0], 1);
+    }
+}
+
+TEST(VgfWorkload, PreservesScalarGraphConstantDimensions) {
+    const int32_t value = 7;
+    const auto data = writeVgf([&](Encoder &encoder) {
+        const auto module = encoder.AddModule(ModuleType::GRAPH, "graph", "main");
+        const auto resource = encoder.AddConstantResource(VK_FORMAT_R32_SINT, {}, {});
+        const auto constant = encoder.AddConstant(resource, &value, sizeof(value));
+        encoder.AddSegmentInfo(module, "graph", {}, {}, {}, std::vector<GraphConstantBindingRef>{{5, constant}});
+    });
+    const auto workload = Workload::fromVGF(asVgfBytes(data));
+    const auto &state = workloadImpl(workload);
+    mlsdk::workloadlib::detail::DataGraphPipelineCreateStorage storage;
+    mlsdk::workloadlib::detail::populateDataGraphConstants(storage, state.executables[0], workload);
+    ASSERT_EQ(storage.constantTensorDescriptions.size(), 1u);
+    EXPECT_EQ(storage.constantTensorDescriptions[0].dimensionCount, 0u);
+    ASSERT_EQ(storage.constants.size(), 1u);
+    int32_t actual = 0;
+    std::memcpy(&actual, storage.constants[0].pConstantData, sizeof(actual));
+    EXPECT_EQ(actual, value);
+}
 
 TEST(VgfWorkload, DerivesTensorUsageFromSegmentAccesses) {
     const std::vector<std::pair<std::vector<ModuleType>, vk::TensorUsageFlagsARM>> cases{
