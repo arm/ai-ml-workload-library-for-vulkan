@@ -23,6 +23,7 @@
 #    include <optional>
 #    include <stdexcept>
 #    include <string>
+#    include <system_error>
 #    include <type_traits>
 #    include <utility>
 #    include <vector>
@@ -44,15 +45,10 @@ using WorkloadBuilder = detail::WorkloadBuilder;
 
 namespace {
 
+// Adapts the shared utility's lifetime to WorkloadBuilder's source owner.
 class VgfFileStorage final : public detail::WorkloadSourceStorage {
   public:
-    explicit VgfFileStorage(const std::filesystem::path &path) : memoryMap_(path.string()) {}
-
-    const void *data() const { return memoryMap_.ptr(); }
-    std::size_t size() const { return memoryMap_.size(); }
-
-  private:
-    MemoryMap memoryMap_;
+    MemoryMap mapping;
 };
 
 /*******************************************************************************
@@ -413,8 +409,8 @@ Workload decodeVgfMemory(std::unique_ptr<VgfFileStorage> sourceStorage) {
         throw std::logic_error("File-backed VGF decode requires a memory map");
     }
 
-    const auto *data = sourceStorage->data();
-    const auto size = sourceStorage->size();
+    const auto *data = sourceStorage->mapping.data();
+    const auto size = sourceStorage->mapping.size();
 
     WorkloadBuilder builder(std::move(sourceStorage));
     populateVgfWorkload(builder, data, size);
@@ -434,7 +430,11 @@ Workload decodeVgfMemory(ArrayView<const std::byte> bytes) {
  *******************************************************************************/
 
 Workload Workload::fromVGF(const std::filesystem::path &path) {
-    return decodeVgfMemory(std::make_unique<VgfFileStorage>(path));
+    auto storage = std::make_unique<VgfFileStorage>();
+    if (const auto error = MemoryMap::open(path, storage->mapping)) {
+        throw std::system_error(error, "Could not map VGF file " + path.string());
+    }
+    return decodeVgfMemory(std::move(storage));
 }
 
 Workload Workload::fromVGF(ArrayView<const std::byte> bytes) { return decodeVgfMemory(bytes); }
