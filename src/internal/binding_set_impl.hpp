@@ -36,6 +36,7 @@ struct BindingSet::Impl {
     std::map<uint32_t, ImageBindingInfo> imageBindingsByResourceIndex;
     std::map<uint32_t, vk::DeviceSize> aliasPeerOffsetsByResourceIndex;
 
+    std::map<uint32_t, OpticalFlowDispatchInfo> opticalFlowDispatchByExecutableIndex;
     std::map<uint32_t, std::vector<std::byte>> pushConstantsByExecutableIndex;
 };
 

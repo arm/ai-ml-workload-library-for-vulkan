@@ -23,6 +23,7 @@ struct DataGraphPipelineCreateStorage {
 #endif
     std::vector<vk::DataGraphPipelineResourceInfoImageLayoutARM> imageLayouts;
     std::vector<vk::DataGraphPipelineResourceInfoARM> resourceInfos;
+    std::vector<vk::DataGraphPipelineSingleNodeConnectionARM> opticalFlowConnections;
     std::vector<vk::TensorDescriptionARM> constantTensorDescriptions;
     std::vector<std::array<vk::TensorDescriptionARM, 2>> constantPlaneDescriptions;
     std::vector<std::vector<int64_t>> constantScaleStrides;

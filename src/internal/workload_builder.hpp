@@ -88,7 +88,7 @@ class WorkloadBuilder {
      **************************************************************************/
 
     void reserveExecutables(std::size_t count);
-    uint32_t addExecutable(std::string name, ExecutableKind type, uint32_t moduleIndex);
+    uint32_t addExecutable(std::string name, ExecutableKind type, std::optional<uint32_t> moduleIndex);
     void addDescriptorBinding(uint32_t executableIndex, uint32_t resourceIndex, uint32_t set, uint32_t binding,
                               ResourceAccess access);
     void addPushConstantRange(uint32_t executableIndex, vk::ShaderStageFlags stageFlags, uint32_t offset,

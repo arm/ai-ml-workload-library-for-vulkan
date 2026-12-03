@@ -5,6 +5,7 @@
 #include "internal/binding_set_impl.hpp"
 #include "internal/graph_constants.hpp"
 #include "internal/module_compiler.hpp"
+#include "internal/optical_flow.hpp"
 #include "internal/runtime_resource.hpp"
 #include "internal/session_impl.hpp"
 #include "internal/session_tiling.hpp"
@@ -215,12 +216,12 @@ Module moduleForExecutable(const Workload &workload, const std::map<uint32_t, Mo
     }
     const auto &workloadState = workloadImpl(workload);
     const auto &executable = workloadState.executables.at(executableIndex);
-    const auto &workloadModule = workloadState.modules.at(executable.moduleIndex);
+    const auto &workloadModule = workloadState.modules.at(executable.moduleIndex.value());
     if (workloadModule.codeKind != ModuleCodeKind::Missing) {
         return workloadModule;
     }
 
-    const auto moduleImplementationIt = moduleImplementations.find(executable.moduleIndex);
+    const auto moduleImplementationIt = moduleImplementations.find(executable.moduleIndex.value());
     if (moduleImplementationIt == moduleImplementations.end()) {
         throw std::runtime_error("Workload module '" + workloadModule.name +
                                  "' requires an application-supplied implementation");
@@ -373,19 +374,42 @@ vk::raii::Pipeline createDataGraphPipeline(const Executable &executable, const S
 
     DataGraphPipelineCreateStorage storage;
     populateDataGraphResources(storage, executable, workload, resourceTilings, tensorStrideOverrides);
-    populateDataGraphConstants(storage, executable, workload);
-
+    vk::DataGraphPipelineNeuralStatisticsCreateInfoARM neuralStatisticsInfo(enableNeuralStatistics);
+    vk::DataGraphPipelineOpticalFlowCreateInfoARM opticalFlow;
+    vk::DataGraphPipelineSingleNodeCreateInfoARM node;
     SpecializationInfoStorage specializationInfo;
-    vk::DataGraphPipelineShaderModuleCreateInfoARM shaderModuleInfo(
-        *shaderModule, compiledModule.entryPoint.c_str(), specializationInfo.populate(specialization),
-        static_cast<uint32_t>(storage.constants.size()), storage.constants.data(), nullptr);
+    vk::DataGraphPipelineShaderModuleCreateInfoARM shaderModuleInfo;
+    const void *pipelineSource = nullptr;
+    if (executable.opticalFlow) {
+        auto &connections = storage.opticalFlowConnections;
+        connections.reserve(executable.bindings.size());
+        for (const auto &binding : executable.bindings) {
+            const auto &image = detail::imageMetadata(workloadImpl(workload).resources.at(binding.resourceIndex));
+            connections.emplace_back(binding.set, binding.binding,
+                                     detail::opticalFlowRoleInfo(image.opticalFlowRole.value()).connection);
+        }
+        node =
+            vk::DataGraphPipelineSingleNodeCreateInfoARM(vk::DataGraphPipelineNodeTypeARM::eOpticalFlow, connections);
+        opticalFlow = *executable.opticalFlow;
+        detail::insertPNextAfter(node, opticalFlow);
+        if (enableNeuralStatistics) {
+            detail::insertPNextAfter(opticalFlow, neuralStatisticsInfo);
+        }
+        pipelineSource = &node;
+    } else {
+        populateDataGraphConstants(storage, executable, workload);
+        shaderModuleInfo = vk::DataGraphPipelineShaderModuleCreateInfoARM(
+            *shaderModule, compiledModule.entryPoint.c_str(), specializationInfo.populate(specialization),
+            static_cast<uint32_t>(storage.constants.size()), storage.constants.data());
+        if (enableNeuralStatistics) {
+            detail::insertPNextAfter(shaderModuleInfo, neuralStatisticsInfo);
+        }
+        pipelineSource = &shaderModuleInfo;
+    }
+
     vk::DataGraphPipelineCreateInfoARM pipelineCreateInfo(executable.dataGraphPipelineFlags, *pipelineLayout,
                                                           static_cast<uint32_t>(storage.resourceInfos.size()),
-                                                          storage.resourceInfos.data(), &shaderModuleInfo);
-    vk::DataGraphPipelineNeuralStatisticsCreateInfoARM neuralStatisticsInfo(enableNeuralStatistics);
-    if (enableNeuralStatistics) {
-        detail::insertPNextAfter(shaderModuleInfo, neuralStatisticsInfo);
-    }
+                                                          storage.resourceInfos.data(), pipelineSource);
     vk::PipelineCreationFeedbackCreateInfo feedback;
     applyPipelineCreationOptions(pipelineCreateInfo, failOnCompileRequired, report, feedback);
     return createDataGraphPipeline(contextView, pipelineCache, pipelineCreateInfo);
@@ -541,6 +565,9 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
         throw std::runtime_error("Session only supports data graph and compute shader executables");
     }
 
+    if (executable.opticalFlow) {
+        detail::validateOpticalFlowConfiguration(contextView, *executable.opticalFlow);
+    }
     validateExecutableBindings(workload, executable);
     validateExecutableResourceMetadata(workload, executable);
 
@@ -576,10 +603,13 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
     }
 #endif
 
-    auto compiledModule =
-        moduleForExecutable(workload, moduleImplementations, executableModuleImplementations, executableIndex);
-    detail::compileModuleToSpirv(compiledModule, executable.type);
-    compiledExecutable.shaderModule = createShaderModule(compiledModule, contextView);
+    Module compiledModule;
+    if (executable.moduleIndex) {
+        compiledModule =
+            moduleForExecutable(workload, moduleImplementations, executableModuleImplementations, executableIndex);
+        detail::compileModuleToSpirv(compiledModule, executable.type);
+        compiledExecutable.shaderModule = createShaderModule(compiledModule, contextView);
+    }
 
     if (executable.type == ExecutableKind::Compute) {
         compiledExecutable.pipeline =
@@ -613,6 +643,9 @@ void Session::Impl::configureExecutableState(uint32_t executableIndex) {
     }
 
     vk::DataGraphPipelineSessionCreateInfoARM sessionCreateInfo({}, *compiledExecutable.pipeline);
+    if (executable.opticalFlow) {
+        sessionCreateInfo.flags |= vk::DataGraphPipelineSessionCreateFlagBitsARM::eOpticalFlowCache;
+    }
     vk::DataGraphPipelineSessionNeuralStatisticsCreateInfoARM neuralStatisticsInfo;
     if (compiledExecutionState->options.neuralStatistics.has_value()) {
         neuralStatisticsInfo.mode = compiledExecutionState->options.neuralStatistics->mode;
@@ -871,6 +904,9 @@ void Session::setSpecializationInfo(ExecutableView executable, SpecializationInf
     sessionState.validateCompilationInputsMutable();
     const auto index = validatedExecutableIndex(executable);
     detail::validateSpecializationInfo(specialization, "Session");
+    if (!executable.hasModule() && !specialization.empty()) {
+        throw std::runtime_error("Optical-flow executables cannot declare specialization constants");
+    }
     if (sessionState.dataGraphBinaryInputs.count(index) != 0 && !specialization.empty()) {
         throw std::runtime_error("Data graph binary executables cannot declare specialization constants");
     }
@@ -927,7 +963,10 @@ void Session::bindModule(ExecutableView executable, ModuleImplementation impleme
         throw std::runtime_error("An executable module and data graph binary cannot target the same executable");
     }
     const auto &workloadState = workloadImpl(sessionState.workload);
-    const auto &module = workloadState.modules.at(workloadState.executables[index].moduleIndex);
+    if (!executable.hasModule()) {
+        throw std::runtime_error("Cannot bind a module to an optical-flow executable");
+    }
+    const auto &module = workloadState.modules.at(workloadState.executables[index].moduleIndex.value());
     if (module.codeKind == ModuleCodeKind::ExternalDataGraphBinary) {
         throw std::runtime_error("External data-graph binary module requires Session::bindDataGraphBinary()");
     }
@@ -976,7 +1015,10 @@ void Session::bindDataGraphBinary(ArrayView<const std::byte> binary, DataGraphBi
     if (workloadExecutable.type != ExecutableKind::Graph) {
         throw std::runtime_error("Data graph binary requires a data graph executable");
     }
-    if (sessionState.moduleImplementations.count(workloadExecutable.moduleIndex) != 0) {
+    if (!workloadExecutable.moduleIndex) {
+        throw std::runtime_error("Cannot bind a data graph binary to an optical-flow executable");
+    }
+    if (sessionState.moduleImplementations.count(*workloadExecutable.moduleIndex) != 0) {
         throw std::runtime_error("A placeholder module and data graph binary cannot target the same module");
     }
     if (sessionState.executableModuleImplementations.count(executableIndex) != 0) {

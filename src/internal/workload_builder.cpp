@@ -371,8 +371,10 @@ uint32_t WorkloadBuilder::appendConstant(Constant workloadConstant) {
 
 void WorkloadBuilder::reserveExecutables(std::size_t count) { workloadState_->executables.reserve(count); }
 
-uint32_t WorkloadBuilder::addExecutable(std::string name, ExecutableKind type, uint32_t moduleIndex) {
-    (void)workloadState_->modules.at(moduleIndex);
+uint32_t WorkloadBuilder::addExecutable(std::string name, ExecutableKind type, std::optional<uint32_t> moduleIndex) {
+    if (moduleIndex) {
+        (void)workloadState_->modules.at(*moduleIndex);
+    }
 
     const auto executableIndex = static_cast<uint32_t>(workloadState_->executables.size());
     Executable workloadExecutable;

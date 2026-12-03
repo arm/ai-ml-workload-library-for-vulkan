@@ -134,6 +134,7 @@ struct PreparedExecution::Impl {
      **************************************************************************/
 
     Session::Impl &sessionImpl;
+    std::map<uint32_t, OpticalFlowDispatchInfo> opticalFlowDispatchByExecutableIndex;
     std::map<uint32_t, std::vector<std::byte>> pushConstantsByExecutableIndex;
     RuntimeResourceStorage runtimeResources;
 

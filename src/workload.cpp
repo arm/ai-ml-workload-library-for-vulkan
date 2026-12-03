@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "internal/module_compiler.hpp"
+#include "internal/optical_flow.hpp"
 #include "internal/session_tiling.hpp"
 #include "internal/utils.hpp"
 #include "internal/workload_impl.hpp"
@@ -145,6 +146,20 @@ vk::ImageSubresourceRange detail::Resource::requiredImageSubresourceRange() cons
     return subresourceRange;
 }
 
+uint32_t Workload::Impl::publicResourceIndex(OpticalFlowRole role) const {
+    if (executables.size() != 1 || !executables.front().opticalFlow) {
+        throw std::runtime_error("Optical-flow roles require an optical-flow workload");
+    }
+    for (uint32_t publicIndex = 0; publicIndex < publicResourceIndices.size(); ++publicIndex) {
+        const auto &resource = resources.at(publicResourceIndices[publicIndex]);
+        if (detail::imageMetadata(resource).opticalFlowRole == role) {
+            return publicIndex;
+        }
+    }
+    throw std::runtime_error("Disabled optical-flow connection: " +
+                             std::string(detail::opticalFlowRoleInfo(role).name));
+}
+
 ResourceAccess Workload::Impl::resourceAccess(uint32_t resourceIndex) const {
     const auto &resource = resources.at(resourceIndex);
     std::optional<ResourceAccess> access;
@@ -262,6 +277,10 @@ ResourceView Workload::resource(uint32_t publicResourceIndex) const {
         throw std::out_of_range("Workload resource index out of range");
     }
     return {this, publicResourceIndex, internalResourceIndexForPublicResource(*this, publicResourceIndex)};
+}
+
+ResourceView Workload::resource(OpticalFlowRole role) const {
+    return resource(workloadImpl().publicResourceIndex(role));
 }
 
 ResourceView Workload::ResourceRange::Iterator::operator*() const { return workload()->resource(index()); }
@@ -554,9 +573,14 @@ std::string_view ExecutableView::name() const { return workloadExecutable(*workl
 
 ExecutableKind ExecutableView::type() const { return workloadExecutable(*workload_, index_).type; }
 
+bool ExecutableView::hasModule() const { return workloadExecutable(*workload_, index_).moduleIndex.has_value(); }
+
 ModuleView ExecutableView::module() const {
     const auto moduleIndex = workloadExecutable(*workload_, index_).moduleIndex;
-    return {workload_, moduleIndex};
+    if (!moduleIndex) {
+        throw std::runtime_error("Fixed-function executable has no module");
+    }
+    return {workload_, *moduleIndex};
 }
 
 SpecializationInfo ExecutableView::specializationInfo() const {

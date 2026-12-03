@@ -99,6 +99,19 @@ TEST(InternalUtils, RejectsDescriptorSetBeyondDeviceLimit) {
     EXPECT_THROW((void)splitBindingsBySet(bindings, 2), std::runtime_error);
 }
 
+template <typename Feature> const Feature *findFeature(const RuntimeDeviceConfiguration &configuration) {
+    auto *feature = static_cast<const vk::BaseInStructure *>(configuration.featureChain());
+    for (; feature; feature = feature->pNext) {
+        if (feature->sType == Feature::structureType) {
+            return reinterpret_cast<const Feature *>(feature);
+        }
+    }
+    return nullptr;
+}
+
+constexpr VkExtensionProperties opticalFlowExtension{VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME,
+                                                     VK_ARM_DATA_GRAPH_OPTICAL_FLOW_SPEC_VERSION};
+
 TEST(InternalUtils, PreservesDefaultRuntimeDeviceRequirements) {
     const RuntimeContextDeviceRequirements requirements;
     const auto extensions = requiredWorkloadDeviceExtensions(requirements);
@@ -109,14 +122,17 @@ TEST(InternalUtils, PreservesDefaultRuntimeDeviceRequirements) {
     EXPECT_EQ(requiredWorkloadQueueFlags(requirements), vk::QueueFlagBits::eCompute | vk::QueueFlagBits::eDataGraphARM);
 
     const RuntimeDeviceConfiguration configuration({}, extensions, requirements);
+    EXPECT_FALSE(hasExtension(configuration.extensions(), VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME));
+    EXPECT_EQ(findFeature<vk::PhysicalDeviceDataGraphOpticalFlowFeaturesARM>(configuration), nullptr);
     EXPECT_TRUE(configuration.features().shaderInt16);
     EXPECT_TRUE(configuration.features().shaderInt64);
-    const auto *graphFeatures =
-        static_cast<const vk::PhysicalDeviceDataGraphFeaturesARM *>(configuration.featureChain());
+    const auto *graphFeatures = findFeature<vk::PhysicalDeviceDataGraphFeaturesARM>(configuration);
+    ASSERT_NE(graphFeatures, nullptr);
     EXPECT_TRUE(graphFeatures->dataGraph);
     EXPECT_TRUE(graphFeatures->dataGraphShaderModule);
     EXPECT_TRUE(graphFeatures->dataGraphSpecializationConstants);
-    const auto *tensorFeatures = static_cast<const vk::PhysicalDeviceTensorFeaturesARM *>(graphFeatures->pNext);
+    const auto *tensorFeatures = findFeature<vk::PhysicalDeviceTensorFeaturesARM>(configuration);
+    ASSERT_NE(tensorFeatures, nullptr);
     EXPECT_TRUE(tensorFeatures->tensors);
 }
 
@@ -128,10 +144,12 @@ TEST(InternalUtils, SelectsComputeOnlyRuntimeDeviceCapability) {
     EXPECT_FALSE(hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME));
     EXPECT_FALSE(hasExtension(extensions, VK_KHR_MAINTENANCE_5_EXTENSION_NAME));
     EXPECT_FALSE(hasExtension(extensions, VK_ARM_DATA_GRAPH_EXTENSION_NAME));
+    EXPECT_FALSE(hasExtension(extensions, VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME));
     EXPECT_FALSE(hasExtension(extensions, VK_ARM_TENSORS_EXTENSION_NAME));
     EXPECT_EQ(requiredWorkloadQueueFlags(requirements), vk::QueueFlagBits::eCompute);
 
-    const RuntimeDeviceConfiguration configuration({}, extensions, requirements);
+    const RuntimeDeviceConfiguration configuration({opticalFlowExtension}, extensions, requirements);
+    EXPECT_FALSE(hasExtension(configuration.extensions(), VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME));
     EXPECT_TRUE(configuration.features().shaderInt16);
     const auto *vulkan13Features =
         static_cast<const vk::PhysicalDeviceVulkan13Features *>(configuration.featureChain());
@@ -147,16 +165,35 @@ TEST(InternalUtils, SelectsDataGraphOnlyRuntimeDeviceCapability) {
     EXPECT_TRUE(hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME));
     EXPECT_TRUE(hasExtension(extensions, VK_KHR_MAINTENANCE_5_EXTENSION_NAME));
     EXPECT_TRUE(hasExtension(extensions, VK_ARM_DATA_GRAPH_EXTENSION_NAME));
+    EXPECT_FALSE(hasExtension(extensions, VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME));
     EXPECT_FALSE(hasExtension(extensions, VK_ARM_TENSORS_EXTENSION_NAME));
     EXPECT_EQ(requiredWorkloadQueueFlags(requirements), vk::QueueFlagBits::eDataGraphARM);
 
-    const RuntimeDeviceConfiguration configuration({}, extensions, requirements);
-    const auto *graphFeatures =
-        static_cast<const vk::PhysicalDeviceDataGraphFeaturesARM *>(configuration.featureChain());
+    RuntimeDeviceFeatures supportedFeatures;
+    supportedFeatures.dataGraphOpticalFlow = true;
+    const RuntimeDeviceConfiguration configuration({opticalFlowExtension}, extensions, requirements, supportedFeatures);
+    EXPECT_TRUE(hasExtension(configuration.extensions(), VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME));
+    const auto *graphFeatures = findFeature<vk::PhysicalDeviceDataGraphFeaturesARM>(configuration);
+    const auto *opticalFlow = findFeature<vk::PhysicalDeviceDataGraphOpticalFlowFeaturesARM>(configuration);
+    ASSERT_NE(opticalFlow, nullptr);
+    EXPECT_TRUE(opticalFlow->dataGraphOpticalFlow);
+    ASSERT_NE(graphFeatures, nullptr);
     EXPECT_TRUE(graphFeatures->dataGraph);
     EXPECT_FALSE(graphFeatures->dataGraphShaderModule);
     EXPECT_FALSE(graphFeatures->dataGraphSpecializationConstants);
     EXPECT_FALSE(configuration.features().shaderInt16);
+}
+
+TEST(InternalUtils, KeepsDataGraphEnabledWhenOpticalFlowFeatureIsUnsupported) {
+    RuntimeContextDeviceRequirements requirements;
+    requirements.capabilities = RuntimeDeviceCapability::DataGraph;
+    const RuntimeDeviceConfiguration configuration({opticalFlowExtension},
+                                                   requiredWorkloadDeviceExtensions(requirements), requirements);
+    EXPECT_TRUE(hasExtension(configuration.extensions(), VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME));
+    EXPECT_EQ(findFeature<vk::PhysicalDeviceDataGraphOpticalFlowFeaturesARM>(configuration), nullptr);
+    const auto *graphFeatures = findFeature<vk::PhysicalDeviceDataGraphFeaturesARM>(configuration);
+    ASSERT_NE(graphFeatures, nullptr);
+    EXPECT_TRUE(graphFeatures->dataGraph);
 }
 
 TEST(InternalUtils, ShaderModulesIncludeDataGraphCapability) {
@@ -167,8 +204,8 @@ TEST(InternalUtils, ShaderModulesIncludeDataGraphCapability) {
     EXPECT_EQ(requiredWorkloadQueueFlags(requirements), vk::QueueFlagBits::eDataGraphARM);
 
     const RuntimeDeviceConfiguration configuration({}, extensions, requirements);
-    const auto *graphFeatures =
-        static_cast<const vk::PhysicalDeviceDataGraphFeaturesARM *>(configuration.featureChain());
+    const auto *graphFeatures = findFeature<vk::PhysicalDeviceDataGraphFeaturesARM>(configuration);
+    ASSERT_NE(graphFeatures, nullptr);
     EXPECT_TRUE(graphFeatures->dataGraph);
     EXPECT_TRUE(graphFeatures->dataGraphShaderModule);
     EXPECT_TRUE(configuration.features().shaderInt16);
