@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.31)
 project(MLWorkloadLibraryForVulkanDocs LANGUAGES NONE)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
