@@ -255,9 +255,11 @@ class Builder:
 
         if self.run_tests:
             cmake_setup_cmd.append("-DML_WORKLOAD_LIB_BUILD_TESTS=ON")
+            cmake_setup_cmd.append(f"-DGTEST_PATH={self.gtest_path}")
+
+        if self.run_tests or self.enable_hlsl_support:
             cmake_setup_cmd.append(f"-DSPIRV_TOOLS_PATH={self.spirv_tools_path}")
             cmake_setup_cmd.append(f"-DSPIRV_HEADERS_PATH={self.spirv_headers_path}")
-            cmake_setup_cmd.append(f"-DGTEST_PATH={self.gtest_path}")
 
         if self.coverage:
             if self.target_platform != "host" or platform.system() != "Linux":
