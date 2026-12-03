@@ -39,6 +39,35 @@ using namespace mlsdk::workloadlib::test;
  * Positive coverage
  *******************************************************************************/
 
+TEST(VgfWorkload, DerivesTensorUsageFromSegmentAccesses) {
+    const std::vector<std::pair<std::vector<ModuleType>, vk::TensorUsageFlagsARM>> cases{
+        {{ModuleType::COMPUTE}, vk::TensorUsageFlagBitsARM::eShader},
+        {{ModuleType::GRAPH}, vk::TensorUsageFlagBitsARM::eDataGraph},
+        {{ModuleType::COMPUTE, ModuleType::GRAPH},
+         vk::TensorUsageFlagBitsARM::eShader | vk::TensorUsageFlagBitsARM::eDataGraph}};
+    for (const auto &[types, expected] : cases) {
+        const auto data = writeVgf([&moduleTypes = types](Encoder &encoder) {
+            const auto tensor =
+                encoder.AddInputResource(VK_DESCRIPTOR_TYPE_TENSOR_ARM, VK_FORMAT_R32_SINT, {4}, {}, 17);
+            encoder.AddIntermediateResource(VK_DESCRIPTOR_TYPE_TENSOR_ARM, VK_FORMAT_R32_SINT, {4}, {}, 17);
+            const auto slot = encoder.AddBindingSlot(0, tensor);
+            encoder.AddModelSequenceInputsOutputs({slot}, {"input"});
+            for (size_t i = 0; i < moduleTypes.size(); ++i) {
+                const auto name = std::to_string(i);
+                const auto module = encoder.AddModule(moduleTypes[i], name, "main");
+                encoder.AddSegmentInfo(module, name, {encoder.AddDescriptorSetInfo({slot})}, {slot}, {},
+                                       noGraphConstants);
+            }
+        });
+        const auto workload = Workload::fromVGF(asVgfBytes(data));
+        const auto resource = workload.resource(0);
+        EXPECT_EQ(resource.requirements().asTensor().usage(), expected);
+        // An unused peer must not add an otherwise unnecessary extension requirement.
+        ASSERT_EQ(resource.aliasPeerCount(), 1u);
+        EXPECT_EQ(resource.aliasPeer(0).requirements().asTensor().usage(), vk::TensorUsageFlagBitsARM::eTransferSrc);
+    }
+}
+
 TEST(VgfWorkload, PreservesSegmentLocalGraphConstantIds) {
     const std::array<float, 2> values{2.0f, 3.0f};
     const auto data = writeVgf([&](Encoder &encoder) {

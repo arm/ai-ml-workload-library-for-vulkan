@@ -35,7 +35,10 @@ vk::TensorUsageFlagsARM tensorUsageForTiling(const Workload &workload, uint32_t 
         }
     }
     if (!usage) {
-        usage = vk::TensorUsageFlagBitsARM::eDataGraph;
+        // Tensor descriptions require nonzero usage, even for unused alias peers
+        // queried only for memory requirements. Use a transfer bit as a placeholder
+        // rather than requiring VK_ARM_data_graph for a tensor no segment uses.
+        usage = vk::TensorUsageFlagBitsARM::eTransferSrc;
     }
     if (tiling != vk::TensorTilingARM::eOptimal || resource.role == Resource::Role::Constant ||
         !resource.aliasGroupId.has_value()) {
