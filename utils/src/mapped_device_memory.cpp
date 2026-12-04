@@ -5,8 +5,6 @@
 
 #include "mlworkloadlib_utils/mapped_device_memory.hpp"
 
-#include <vulkan/vulkan_core.h>
-
 #include <stdexcept>
 
 namespace mlsdk::workloadlib::utils {
@@ -16,17 +14,13 @@ MappedDeviceMemory::MappedDeviceMemory(const vk::raii::Device &device, BoundMemo
     if (memory_.memory == nullptr) {
         throw std::runtime_error("Cannot map a null memory allocation");
     }
-    const auto result = static_cast<vk::Result>(device_.getDispatcher()->vkMapMemory(
-        static_cast<VkDevice>(*device_), static_cast<VkDeviceMemory>(memory_.memory), memory_.offset, memory_.size, 0,
-        &data_));
+    const auto result =
+        (*device_).mapMemory(memory_.memory, memory_.offset, memory_.size, {}, &data_, *device_.getDispatcher());
     if (result != vk::Result::eSuccess) {
         throw std::runtime_error("vkMapMemory failed");
     }
 }
 
-MappedDeviceMemory::~MappedDeviceMemory() {
-    device_.getDispatcher()->vkUnmapMemory(static_cast<VkDevice>(*device_),
-                                           static_cast<VkDeviceMemory>(memory_.memory));
-}
+MappedDeviceMemory::~MappedDeviceMemory() { (*device_).unmapMemory(memory_.memory, *device_.getDispatcher()); }
 
 } // namespace mlsdk::workloadlib::utils

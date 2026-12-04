@@ -309,11 +309,11 @@ void checkPipelineCreation(const vk::raii::Pipeline &pipeline, vk::Result result
 vk::raii::Pipeline createComputePipeline(const ContextView &contextView, const vk::PipelineCache &pipelineCache,
                                          const vk::ComputePipelineCreateInfo &pipelineCreateInfo) {
     const auto &device = contextView.device.get();
-    VkPipeline handle = VK_NULL_HANDLE;
-    const auto result = static_cast<vk::Result>(device.getDispatcher()->vkCreateComputePipelines(
-        static_cast<VkDevice>(*device), static_cast<VkPipelineCache>(pipelineCache), 1,
-        reinterpret_cast<const VkComputePipelineCreateInfo *>(&pipelineCreateInfo), nullptr, &handle));
-    vk::raii::Pipeline pipeline(device, handle);
+    vk::Pipeline handle;
+    const auto result = (*device).createComputePipelines(pipelineCache, 1, &pipelineCreateInfo, nullptr, &handle,
+                                                         *device.getDispatcher());
+    // Adopt any returned handle before checking the result so failures also clean it up.
+    vk::raii::Pipeline pipeline(device, static_cast<VkPipeline>(handle));
     checkPipelineCreation(pipeline, result);
     return pipeline;
 }
@@ -321,11 +321,11 @@ vk::raii::Pipeline createComputePipeline(const ContextView &contextView, const v
 vk::raii::Pipeline createDataGraphPipeline(const ContextView &contextView, const vk::PipelineCache &pipelineCache,
                                            const vk::DataGraphPipelineCreateInfoARM &pipelineCreateInfo) {
     const auto &device = contextView.device.get();
-    VkPipeline handle = VK_NULL_HANDLE;
-    const auto result = static_cast<vk::Result>(device.getDispatcher()->vkCreateDataGraphPipelinesARM(
-        static_cast<VkDevice>(*device), VK_NULL_HANDLE, static_cast<VkPipelineCache>(pipelineCache), 1,
-        reinterpret_cast<const VkDataGraphPipelineCreateInfoARM *>(&pipelineCreateInfo), nullptr, &handle));
-    vk::raii::Pipeline pipeline(device, handle);
+    vk::Pipeline handle;
+    const auto result = (*device).createDataGraphPipelinesARM(nullptr, pipelineCache, 1, &pipelineCreateInfo, nullptr,
+                                                              &handle, *device.getDispatcher());
+    // Adopt any returned handle before checking the result so failures also clean it up.
+    vk::raii::Pipeline pipeline(device, static_cast<VkPipeline>(handle));
     checkPipelineCreation(pipeline, result);
     return pipeline;
 }
