@@ -134,7 +134,13 @@ inline void populateDataGraphConstants(DataGraphPipelineCreateStorage &storage, 
         }
         detail::validateTensorTiling(vk::TensorTilingARM::eLinear, detail::tensorMetadata(resource).usage,
                                      resource.shape, !resource.stride.empty());
-        detail::validateTensorMetadata(resource.format, resource.shape, resource.stride);
+        // Rank-zero graph constants are scalars. Validate their element format
+        // without changing the dimensions passed to the graph pipeline.
+        if (resource.shape.empty() && resource.stride.empty()) {
+            detail::validateTensorMetadata(resource.format, {1}, {});
+        } else {
+            detail::validateTensorMetadata(resource.format, resource.shape, resource.stride);
+        }
         storage.constantTensorDescriptions.emplace_back(
             vk::TensorTilingARM::eLinear, resource.format, static_cast<uint32_t>(resource.shape.size()),
             resource.shape.data(), resource.stride.empty() ? nullptr : resource.stride.data(),

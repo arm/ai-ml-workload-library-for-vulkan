@@ -10,6 +10,8 @@
   from constant-table indices when creating Vulkan® data-graph pipelines.
 - Infer VGF tensor usage from segment accesses so compute-only workloads do not
   unnecessarily require the data-graph extension.
+- Accept unaligned VGF metadata and scalar tensor resources while preserving
+  scalar graph constant dimensions.
 - Stop GLSL compilation when compiler process initialization fails and finalize
   the process only after successful initialization.
 

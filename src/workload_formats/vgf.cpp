@@ -17,6 +17,7 @@
 #    include <algorithm>
 #    include <cstddef>
 #    include <cstdint>
+#    include <cstring>
 #    include <filesystem>
 #    include <limits>
 #    include <memory>
@@ -72,15 +73,15 @@ template <typename Size, typename T> Size checkedDataViewByteSize(vgflib::DataVi
 template <typename T> std::vector<T> toVector(vgflib::DataView<T> view) {
     static_assert(std::is_trivially_copyable_v<T>, "VGF DataView copy requires trivially copyable elements");
 
-    if (checkedDataViewByteSize<std::size_t>(view) == 0) {
+    const auto size = checkedDataViewByteSize<std::size_t>(view);
+    if (size == 0) {
         return {};
     }
 
-    if (reinterpret_cast<std::uintptr_t>(view.data()) % alignof(T) != 0) {
-        throw std::runtime_error("VGF data view is misaligned");
-    }
-
-    return {view.begin(), view.end()};
+    // Serialized VGF data need not meet the native alignment of T.
+    std::vector<T> result(view.size());
+    std::memcpy(result.data(), view.data(), size);
+    return result;
 }
 
 template <typename T> std::uint64_t byteSize(vgflib::DataView<T> view) {
@@ -165,6 +166,11 @@ uint32_t addDecodedResource(WorkloadBuilder &builder, const vgflib::ModelResourc
     const auto format = vk::Format(decoder.getVkFormat(resourceIndex));
     auto shape = toVector(decoder.getTensorShape(resourceIndex));
     auto stride = toVector(decoder.getTensorStride(resourceIndex));
+    // Vulkan tensor objects represent VGF scalars as one-element tensors.
+    // Inline graph constants retain their original rank instead.
+    if (kind == ResourceKind::Tensor && role != Resource::Role::Constant && shape.empty()) {
+        shape = {1};
+    }
     const auto elementCount = detail::elementCount(shape);
     const auto aliasGroupId = decoder.getAliasGroupId(resourceIndex);
     const bool requiresBoundMemoryInfo = aliasGroupId.has_value();
