@@ -82,8 +82,8 @@ Workloads and execution stages
 ------------------------------
 
 A VGF sequence segment becomes an executable; several executables can refer to
-one module. Standalone compute and data-graph descriptions each construct one
-executable. Resource metadata is separate from descriptor locations, and constant
+one module. Standalone compute, data-graph and optical-flow descriptions each
+construct one executable. Resource metadata is separate from descriptor locations, and constant
 payloads are separate from their references in graph executables. The public
 binding identities are explained in :ref:`wl-architecture-interfaces`.
 
@@ -123,13 +123,13 @@ use completes, including when using application-owned command buffers; see
 Workload construction and interfaces
 ------------------------------------
 
-All three construction paths use an internal builder to create the same
+All construction paths use an internal builder to create the same
 ``Workload`` representation. Construction does not create Vulkan®
 pipelines or allocate execution resources.
 
 .. uml:: puml/workload-construction.puml
    :align: center
-   :alt: Alternative VGF and standalone factory calls populate an internal builder. The builder finalizes public resource and placeholder indices and returns the same Workload representation for session configuration.
+   :alt: VGF, standalone compute, data graph, and optical flow populate a common workload builder. It finalizes public resource and placeholder indices for session configuration.
    :caption: Alternative construction paths converge on one workload model.
 
 VGF import and backing storage
@@ -144,7 +144,12 @@ constant references. The constant table connects payloads to constant resources.
 These relationships become workload metadata rather than exposing decoder
 handles through the normal execution API.
 
-File input keeps a memory mapping owned by the workload. The memory overload
+VGF import represents rank-zero nonconstant tensor resources with shape
+``[1]``. Inline graph constants retain rank zero. The decoder's serialized
+metadata is copied into aligned containers.
+
+File input keeps a memory mapping owned by the workload. File mapping failures
+surface as ``std::system_error``. The memory overload
 borrows the caller's bytes, which must stay valid and unchanged for the workload
 lifetime. Decoding copies metadata and embedded module code into library
 containers, while constant payload views can still refer to the source bytes.
@@ -183,6 +188,15 @@ source compilation supports compute executables only. These build capabilities
 are distinct from the Vulkan® capabilities of the selected device. ``supports()`` reports
 available source backends, not a complete device-capability preflight. Leaving a
 module implementation unspecified defers supplying code to the session.
+
+``Workload::fromOpticalFlow()`` builds a module-free, single-node data graph.
+Its public images are identified by roles for the template, search, output flow,
+and optional hint vectors and output cost. Runtime-owned data-graph contexts
+enable ``dataGraphOpticalFlow`` when supported. A wrapped device must already have that
+feature enabled. During configuration, the session checks the queue family's
+optical-flow operation support and validates the graph's optical-flow
+configuration. It requests optical-flow cache support and allocates the memory
+bind points reported by the device. See :doc:`usage` for a construction example.
 
 .. _wl-architecture-interfaces:
 
@@ -303,8 +317,8 @@ unconfigured shared state.
 Graph binaries and pipeline cache
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-For a graph executable, ``Session::bindDataGraphBinary()`` selects a binary-backed
-pipeline instead of shader-module compilation. A graph executable whose module is marked
+For a module-backed graph executable, ``Session::bindDataGraphBinary()`` selects
+the experimental binary-backed pipeline path. A graph executable whose module is marked
 ``ExternalDataGraphBinary`` requires this binding; an ordinary graph executable
 can also use it. The supplied executable index identifies the workload graph,
 while the optional pipeline identifier selects a pipeline within the binary.
@@ -330,8 +344,9 @@ unchanged until every pipeline created from them has been destroyed, including
 pipelines retained by shared compiled state. This lifetime can exceed the
 session that originally supplied the binary.
 
-Binary-backed pipeline creation depends on device features and implementation
-support. A source path in the library does not establish support on every device.
+The experimental binary path requires headers exposing
+``VK_ARM_data_graph_binaries`` and an implementation that can execute the binary.
+Enable the extension and its ``dataGraphBinaries`` feature on the device.
 
 The selected Vulkan® pipeline cache is forwarded for binary-backed creation, where
 Vulkan® ignores it.
@@ -364,7 +379,7 @@ A public resource describes the Vulkan® object an application must supply:
 These declarations guide object creation, while the resulting Vulkan® memory
 requirements determine allocation size, alignment, and compatible memory types.
 
-A scaled tensor remains one logical resource and, for public resources, one
+Experimental block scaling uses one logical resource and, for public resources, one
 binding. Standalone descriptions supply its block shape and scale format through
 ``TensorRequirements::scaledTensorConfig``; VGF import retains the same metadata.
 The resource format describes the values. Graph constants retain scaling metadata
@@ -379,12 +394,16 @@ exceed tensor rank. Ordinary tensors return empty block and scale shapes and no
 scale format.
 
 Scaling metadata can be inspected without a ``Context`` or ``Session``.
-Scaled graph constants support FP8 E4M3/E5M2 values with E8M0 scales and
+Experimental scaled graph constants support FP8 E4M3/E5M2 values with E8M0 scales and
 ``[32]`` blocks. The payload contains values followed immediately by scales.
-The device must enable ``VK_ARM_tensors2`` and ``tensorBlockScaled``. For
+Experimental scaled tensor execution requires headers exposing
+``VK_ARM_tensors2``. The device must enable that extension and
+``tensorBlockScaled``. For
 ``Context::create()``, supply the extension through ``requiredDeviceExtensions``
 and ``VkPhysicalDeviceTensors2FeaturesARM`` through ``deviceFeaturePNext``.
-Scaled public and intermediate tensor allocation remains unsupported.
+Runtime tensor storage uses separate value and scale planes. It requires
+``[32]`` blocks, E8M0 scales, and concrete positive dimensions with an innermost
+dimension divisible by 32. Scaled tensors cannot participate in alias groups.
 
 ``ResourceRequirementsView::byteSize()`` reports a logical span, not a Vulkan®
 allocation size or a general transfer size. For buffers it is the requested
@@ -404,6 +423,14 @@ memory; an image allocation also owns its image view. Bindings borrow those
 handles, so transferring a wrapper transfers its ownership without transferring
 ownership to a binding set. A wrapped context uses the same allocation helpers.
 Each helper allocates for one resource, not a complete alias group.
+
+For an experimental scaled public tensor, ``Context::createTensor()`` allocates
+both planes and the returned ``TensorAllocation`` owns both allocations.
+``planeMemory()`` exposes each plane's memory. An application can also bind a
+single caller-owned tensor handle with both planes bound. Preparation checks
+the memory requirements of both planes, and the caller retains ownership and
+ensures the memory remains valid through execution. Preparation owns both
+planes for experimental scaled, unaliased intermediates it allocates.
 
 Select tensor/image tiling before ``configure()`` and create public objects with
 the session's selected tiling and corresponding usage. Pass that tiling explicitly
@@ -428,7 +455,8 @@ Caller-provided image views and samplers remain borrowed.
 builds a separate prepared execution:
 
 #. Capture resource handles and binding metadata, check required backing-memory
-   information, and copy the push-constant update payloads. Tensor views and
+   information, and copy the push-constant update payloads. For optical flow,
+   capture dispatch flags and the mean-flow hint. Tensor views and
    any needed library-owned image views or samplers accompany the bound records.
 #. Inspect executable bindings, allocate unaliased intermediates, and resolve
    alias groups against caller backing or a new runtime-owned allocation.
@@ -441,7 +469,8 @@ builds a separate prepared execution:
 The ``PreparedExecution`` returned by ``Session::prepare()`` is the snapshot:
 it owns the captured descriptor state and runtime-created resources.
 Changing or destroying the binding set leaves that snapshot unchanged; prepare
-again to capture different resource handles, alias placements, or push data.
+again to capture different resource handles, alias placements, push data, or
+optical-flow dispatch parameters.
 Changing the contents of an already bound GPU resource is different: preparation
 does not copy those contents, so later execution accesses that same resource's
 current data. Reusing a snapshot avoids repeating allocation and descriptor
@@ -596,8 +625,9 @@ partial recording; the library does not guarantee rollback.
 
 For each executable, recording emits its planned barriers, binds descriptor sets
 and the pipeline, updates the supplied portions of compiled push-constant ranges,
-and then dispatches compute work or a graph pipeline session. An optional
-``RecordOptions::executableHook`` receives the command buffer, executable view,
+and then dispatches compute work or a graph pipeline session. Optical-flow
+dispatch supplies its captured flags and mean-flow hint to the graph session.
+An optional ``RecordOptions::executableHook`` receives the command buffer, executable view,
 and ``Before``/``After`` phase immediately around that dispatch. The hook runs
 on the host while commands are recorded.
 It can record timestamps or debug labels using caller-owned Vulkan® objects.
