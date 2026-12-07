@@ -10,6 +10,8 @@ include(spirv-tools)
 set(ML_WORKLOAD_LIB_TEST_SOURCES
     composed/test_composed_session.cpp
     composed/test_composed_utils.hpp
+    optical_flow/test_optical_flow_session.cpp
+    optical_flow/test_optical_flow_workload.cpp
     standalone_compute/test_standalone_compute_session.cpp
     standalone_compute/test_standalone_compute_utils.hpp
     standalone_compute/test_standalone_compute_workload.cpp

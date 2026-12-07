@@ -77,12 +77,20 @@ template <typename Next> void prependPNext(void *&head, Next &next) noexcept {
  * Device configuration
  *******************************************************************************/
 
+struct RuntimeDeviceFeatures {
+    vk::Bool32 pipelineCreationCacheControl = false;
+    vk::Bool32 dataGraphOpticalFlow = false;
+};
+
+RuntimeDeviceFeatures queryRuntimeDeviceFeatures(const vk::raii::PhysicalDevice &physicalDevice,
+                                                 const std::vector<vk::ExtensionProperties> &availableExtensions);
+
 class RuntimeDeviceConfiguration {
   public:
     RuntimeDeviceConfiguration(const std::vector<vk::ExtensionProperties> &availableExtensions,
                                std::vector<const char *> deviceExtensions,
                                const RuntimeContextDeviceRequirements &requirements,
-                               bool pipelineCreationCacheControl = false);
+                               RuntimeDeviceFeatures supportedFeatures = {});
     RuntimeDeviceConfiguration(const RuntimeDeviceConfiguration &) = delete;
     RuntimeDeviceConfiguration &operator=(const RuntimeDeviceConfiguration &) = delete;
     RuntimeDeviceConfiguration(RuntimeDeviceConfiguration &&) = delete;
@@ -100,6 +108,7 @@ class RuntimeDeviceConfiguration {
     vk::PhysicalDeviceMaintenance5FeaturesKHR maintenance5Features_;
     vk::PhysicalDeviceTensorFeaturesARM tensorFeatures_;
     vk::PhysicalDeviceDataGraphFeaturesARM dataGraphFeatures_;
+    vk::PhysicalDeviceDataGraphOpticalFlowFeaturesARM opticalFlowFeatures_;
     vk::PhysicalDeviceShaderReplicatedCompositesFeaturesEXT replicatedCompositesFeatures_;
     std::vector<const char *> deviceExtensions_;
     void *featureChain_;

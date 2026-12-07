@@ -142,7 +142,9 @@ the identity, access, kind, and kind-specific requirements of each resource:
    :start-after: // [resource-inspection-begin]
    :end-before: // [resource-inspection-end]
 
-Similarly, executables expose their module and descriptor interface:
+Check ``ExecutableView::hasModule()`` before querying a module on workloads that
+may contain a fixed-function executable. A module-backed executable exposes its
+module and descriptor interface as shown below.
 
 .. literalinclude:: ../sources/samples/1_inspect_workload_metadata.cpp
    :language: cpp
@@ -560,3 +562,39 @@ for the workload lifetime. Bound binary bytes must meet the device's
 The binary identifier is copied when bound. See :ref:`wl-architecture-binaries`
 for the binary compilation path and :ref:`wl-architecture-preparation` for
 binding-snapshot behavior.
+
+Optical flow
+-----------------------
+
+Set the input dimensions, image formats, and grid size in ``OpticalFlowDescription``.
+Runtime-owned data-graph contexts enable optical flow when the device supports
+the ``dataGraphOpticalFlow`` feature of ``VK_ARM_data_graph_optical_flow``.
+
+.. code-block:: cpp
+
+    OpticalFlowDescription desc;
+    desc.inputExtent = vk::Extent2D{128, 128};
+    desc.imageFormat = vk::Format::eR8G8B8A8Unorm;
+    desc.flowVectorFormat = vk::Format::eR16G16Sfloat;
+    desc.gridSize = vk::DataGraphOpticalFlowGridSizeFlagBitsARM::e4X4;
+
+    auto workload = Workload::fromOpticalFlow(desc);
+    Session session(context, workload);
+    session.configure();
+
+    using Role = OpticalFlowRole;
+    auto input = workload.resource(Role::TemplateImage);
+    auto search = workload.resource(Role::SearchImage);
+    auto flow = workload.resource(Role::OutputFlow);
+    auto inputImage = context.createImage(input);
+    auto searchImage = context.createImage(search);
+    auto flowImage = context.createImage(flow);
+
+    auto inputBinding = inputImage.binding();
+    auto searchBinding = searchImage.binding();
+
+    auto bindings = session.createBindingSet();
+    bindings.bindImage(input, inputBinding);
+    bindings.bindImage(search, searchBinding);
+    bindings.bindImage(flow, flowImage.binding());
+    session.prepare(bindings).run();

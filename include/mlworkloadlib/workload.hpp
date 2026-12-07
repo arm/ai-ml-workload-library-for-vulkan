@@ -235,6 +235,7 @@ class ResourceView {
     friend class Workload;
     friend class BindingSet;
     friend class Session;
+    friend class Context;
 
     const Workload *workload_ = nullptr;
     uint32_t index_ = 0;
@@ -362,7 +363,10 @@ class ExecutableView {
     /** @brief Returns whether this is a data graph or compute executable. */
     ExecutableKind type() const;
 
-    /** @brief Returns the executable module. */
+    /** @brief Returns whether this executable references a workload module. */
+    bool hasModule() const;
+
+    /** @brief Returns the executable module. Throws for a fixed-function executable. */
     ModuleView module() const;
 
     /** @brief Returns a copy of the original specialization entries and bytes, excluding shader defaults. */
@@ -558,6 +562,9 @@ class Workload final {
      */
     static Workload fromDataGraph(DataGraphDescription description);
 
+    /** @brief Creates a standalone optical-flow graph with one fixed-function node. */
+    static Workload fromOpticalFlow(OpticalFlowDescription description);
+
     /***************************************************************************
      * Lifetime
      ***************************************************************************/
@@ -579,6 +586,9 @@ class Workload final {
 
     /** @brief Returns one public resource by index. */
     ResourceView resource(uint32_t publicResourceIndex) const;
+
+    /** @brief Returns the image resource for an enabled connection of an optical-flow workload. */
+    ResourceView resource(OpticalFlowRole role) const;
 
     /** @brief Returns a borrowed range over all public resources. */
     ResourceRange resources() const;

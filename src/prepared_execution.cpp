@@ -431,6 +431,7 @@ void planRuntimeResourceAllocations(const Workload &workload,
 PreparedExecution::Impl::Impl(Session &sessionIn, const BindingSet &bindingsIn) : sessionImpl(sessionIn.sessionImpl()) {
     const auto &bindingState = *bindingsIn.bindingSetImpl();
 
+    opticalFlowDispatchByExecutableIndex = bindingState.opticalFlowDispatchByExecutableIndex;
     addBindingSetResources(bindingState);
     addBoundPushConstants(bindingState);
 
@@ -1295,9 +1296,18 @@ void PreparedExecution::Impl::record(vk::CommandBuffer commandBuffer, const Reco
             if (!dispatcher->vkCmdDispatchDataGraphARM) {
                 throw std::runtime_error("vkCmdDispatchDataGraphARM is not available");
             }
-            dispatcher->vkCmdDispatchDataGraphARM(
-                static_cast<VkCommandBuffer>(commandBuffer),
-                static_cast<VkDataGraphPipelineSessionARM>(*executableState.graphSession), nullptr);
+            vk::DataGraphPipelineDispatchInfoARM dispatchInfo;
+            vk::DataGraphPipelineOpticalFlowDispatchInfoARM opticalFlow;
+            if (executable.opticalFlow) {
+                const auto it = opticalFlowDispatchByExecutableIndex.find(static_cast<uint32_t>(executableIndex));
+                if (it != opticalFlowDispatchByExecutableIndex.end()) {
+                    opticalFlow.flags = it->second.flags;
+                    opticalFlow.meanFlowL1NormHint = it->second.meanFlowL1NormHint;
+                }
+                detail::insertPNextAfter(dispatchInfo, opticalFlow);
+            }
+            commandBuffer.dispatchDataGraphARM(*executableState.graphSession,
+                                               executable.opticalFlow ? &dispatchInfo : nullptr, *dispatcher);
         } else {
             dispatcher->vkCmdDispatch(static_cast<VkCommandBuffer>(commandBuffer), executable.dispatchShape[0],
                                       executable.dispatchShape[1], executable.dispatchShape[2]);

@@ -4,6 +4,7 @@
  */
 
 #include "internal/context_impl.hpp"
+#include "internal/optical_flow.hpp"
 #include "internal/runtime_resource.hpp"
 #include "internal/utils.hpp"
 
@@ -193,12 +194,9 @@ Context Context::create(const RuntimeContextDeviceRequirements &deviceRequiremen
         const vk::DeviceQueueCreateInfo queueCreateInfo({}, *queueFamilyIndex, 1, &queuePriority);
 
         try {
-            const auto pipelineCreationCacheControl =
-                candidate.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features>()
-                    .get<vk::PhysicalDeviceVulkan13Features>()
-                    .pipelineCreationCacheControl;
-            const detail::RuntimeDeviceConfiguration deviceConfiguration(
-                extensions, requiredDeviceExtensions, deviceRequirements, pipelineCreationCacheControl);
+            const auto supportedFeatures = detail::queryRuntimeDeviceFeatures(candidate, extensions);
+            const detail::RuntimeDeviceConfiguration deviceConfiguration(extensions, requiredDeviceExtensions,
+                                                                         deviceRequirements, supportedFeatures);
             owned->physicalDevice = candidate;
             owned->queueFamilyIndex = *queueFamilyIndex;
             owned->device = vk::raii::Device(candidate, {vk::DeviceCreateFlags(),
@@ -387,6 +385,15 @@ ImageAllocation Context::createImage(ResourceView resource, vk::ImageTiling tili
     createInfo.sharingMode = vk::SharingMode::eExclusive;
     createInfo.initialLayout = vk::ImageLayout::eUndefined;
 
+    const auto &metadata =
+        detail::imageMetadata(workloadImpl(*resource.workload_).resources.at(resource.resourceIndex_));
+    vk::DataGraphOpticalFlowImageFormatInfoARM opticalFlowFormat;
+    if (metadata.opticalFlowRole) {
+        const auto role = detail::opticalFlowRoleInfo(*metadata.opticalFlowRole);
+        opticalFlowFormat.usage = role.usage;
+        detail::insertPNextAfter(createInfo, opticalFlowFormat);
+        detail::validateOpticalFlowImageCreation(contextView, role, createInfo);
+    }
     auto image = vk::raii::Image(contextView.device.get(), createInfo);
 
     const auto memoryRequirements = image.getMemoryRequirements();

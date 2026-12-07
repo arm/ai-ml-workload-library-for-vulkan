@@ -424,15 +424,27 @@ vk::QueueFlags requiredWorkloadQueueFlags(const RuntimeContextDeviceRequirements
  * Device configuration
  *******************************************************************************/
 
+RuntimeDeviceFeatures queryRuntimeDeviceFeatures(const vk::raii::PhysicalDevice &physicalDevice,
+                                                 const std::vector<vk::ExtensionProperties> &availableExtensions) {
+    vk::PhysicalDeviceDataGraphOpticalFlowFeaturesARM opticalFlow;
+    vk::PhysicalDeviceVulkan13Features vulkan13;
+    if (hasExtension(availableExtensions, VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME)) {
+        insertPNextAfter(vulkan13, opticalFlow);
+    }
+    vk::PhysicalDeviceFeatures2 features({}, &vulkan13);
+    (*physicalDevice).getFeatures2(&features, *physicalDevice.getDispatcher());
+    return {vulkan13.pipelineCreationCacheControl, opticalFlow.dataGraphOpticalFlow};
+}
+
 RuntimeDeviceConfiguration::RuntimeDeviceConfiguration(const std::vector<vk::ExtensionProperties> &availableExtensions,
                                                        std::vector<const char *> deviceExtensions,
                                                        const RuntimeContextDeviceRequirements &requirements,
-                                                       bool pipelineCreationCacheControl)
+                                                       RuntimeDeviceFeatures supportedFeatures)
     : deviceExtensions_(std::move(deviceExtensions)), featureChain_(&vulkan13Features_) {
     const auto capabilities = requirements.capabilities;
     vulkan12Features_.pNext = requirements.deviceFeaturePNext;
 
-    vulkan13Features_.pipelineCreationCacheControl = pipelineCreationCacheControl;
+    vulkan13Features_.pipelineCreationCacheControl = supportedFeatures.pipelineCreationCacheControl;
     vulkan13Features_.synchronization2 = true;
     vulkan13Features_.pNext = &vulkan12Features_;
 
@@ -465,6 +477,15 @@ RuntimeDeviceConfiguration::RuntimeDeviceConfiguration(const std::vector<vk::Ext
             dataGraphFeatures_.dataGraphSpecializationConstants = true;
         }
         prependPNext(featureChain_, dataGraphFeatures_);
+    }
+
+    if (hasCapabilities(capabilities, RuntimeDeviceCapability::DataGraph) &&
+        hasExtension(availableExtensions, VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME)) {
+        appendExtension(deviceExtensions_, VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME);
+        if (supportedFeatures.dataGraphOpticalFlow) {
+            opticalFlowFeatures_.dataGraphOpticalFlow = true;
+            prependPNext(featureChain_, opticalFlowFeatures_);
+        }
     }
 
     if ((hasCapabilities(capabilities, RuntimeDeviceCapability::Compute) ||

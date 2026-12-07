@@ -250,4 +250,26 @@ struct DataGraphDescription {
     bool implicitBarrier = true;
 };
 
+/** @brief Image connections of a fixed-function optical-flow graph. */
+enum class OpticalFlowRole { TemplateImage, SearchImage, OutputFlow, HintMotionVectors, OutputCost };
+
+/** @brief Fixed-function graph computing displacements from template to search in input pixels. */
+struct OpticalFlowDescription {
+    vk::Extent2D inputExtent;
+    vk::Format imageFormat = vk::Format::eUndefined;
+    vk::Format flowVectorFormat = vk::Format::eUndefined;
+    vk::DataGraphOpticalFlowGridSizeFlagBitsARM gridSize = vk::DataGraphOpticalFlowGridSizeFlagBitsARM::e1X1;
+    bool enableHints = false;
+    /** @brief Supplying a format enables the cost output. */
+    std::optional<vk::Format> costFormat;
+    vk::DataGraphOpticalFlowPerformanceLevelARM performanceLevel = vk::DataGraphOpticalFlowPerformanceLevelARM::eMedium;
+    bool implicitBarrier = true;
+};
+
+/** @brief Per-frame options snapshotted when the session prepares an optical-flow dispatch. */
+struct OpticalFlowDispatchInfo {
+    vk::DataGraphOpticalFlowExecuteFlagsARM flags;
+    uint32_t meanFlowL1NormHint = 0;
+};
+
 } // namespace mlsdk::workloadlib

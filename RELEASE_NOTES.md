@@ -46,6 +46,7 @@
 
 ### Resource Binding and Execution
 
+- Added optical flow dispatch support though `VK_ARM_data_graph_optical_flow`.
 - Added experimental support for inspecting block shape, symbolic E8M0 scale
   format, and derived scale shape in standalone and VGF tensor requirements, including
   graph constants. Each scaled tensor retains one logical binding.

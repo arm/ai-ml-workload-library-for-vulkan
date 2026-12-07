@@ -80,6 +80,7 @@ struct Resource {
         vk::ImageSubresourceRange subresourceRange;
         std::optional<SamplerConfig> samplerConfig;
         vk::ImageType imageType = vk::ImageType::e2D;
+        std::optional<OpticalFlowRole> opticalFlowRole = std::nullopt;
     };
 
     std::string name;
@@ -146,7 +147,8 @@ struct GraphConstantBinding {
 struct Executable {
     std::string name;
     ExecutableKind type = ExecutableKind::Graph;
-    uint32_t moduleIndex = 0;
+    std::optional<uint32_t> moduleIndex;
+    std::optional<vk::DataGraphPipelineOpticalFlowCreateInfoARM> opticalFlow;
     std::vector<DescriptorBinding> bindings;
     std::array<uint32_t, 3> dispatchShape = {};
     std::vector<GraphConstantBinding> constantBindings;
@@ -177,6 +179,7 @@ struct Workload::Impl {
      * Metadata queries
      **************************************************************************/
 
+    uint32_t publicResourceIndex(OpticalFlowRole role) const;
     ResourceAccess resourceAccess(uint32_t resourceIndex) const;
     vk::DescriptorType descriptorTypeForBinding(const DescriptorBinding &descBinding) const;
 

@@ -9,6 +9,7 @@
 
 #include "mlworkloadlib/binding_set.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -126,6 +127,12 @@ void BindingSet::bindImage(ResourceView resource, ImageBindingInfo bindingInfo) 
     detail::validateImageSubresourceAspects(resource.requirements().format(), resource.requirements().descriptorType(),
                                             range.aspectMask);
 
+    const auto &metadata =
+        detail::imageMetadata(workloadImpl(bindingSetState->workload).resources.at(resource.resourceIndex_));
+    if (metadata.opticalFlowRole && (range.levelCount != 1 || range.layerCount != 1)) {
+        throw std::runtime_error("Optical-flow bindings require one mip level and one array layer");
+    }
+
     bindingSetState->imageBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
 }
 
@@ -151,14 +158,32 @@ void BindingSet::setAliasPeerOffset(AliasPeerView peer, vk::DeviceSize byteOffse
 void BindingSet::validateExecutable(ExecutableView executable) const {
     const auto *bindingSetState = bindingSetImpl();
     if (bindingSetState == nullptr) {
-        throw std::runtime_error(bindingError("PushConstants", "invalid BindingSet"));
+        throw std::runtime_error(bindingError("Executable binding", "invalid BindingSet"));
     }
     if (executable.workload_ != &bindingSetState->workload) {
-        throw std::runtime_error(bindingError("PushConstants", "executable belongs to a different Workload"));
+        throw std::runtime_error(bindingError("Executable binding", "executable belongs to a different Workload"));
     }
     if (executable.index_ >= bindingSetState->session.sessionImpl().executableStates.size()) {
-        throw std::runtime_error(bindingError("PushConstants", "invalid executable index"));
+        throw std::runtime_error(bindingError("Executable binding", "invalid executable index"));
     }
+}
+
+void BindingSet::setOpticalFlowDispatchInfo(ExecutableView executable, OpticalFlowDispatchInfo info) {
+    validateExecutable(executable);
+    const auto &flow = workloadImpl(workload()).executables.at(executable.index_).opticalFlow;
+    if (!flow) {
+        throw std::runtime_error("Optical-flow dispatch parameters require an optical-flow executable");
+    }
+    constexpr auto knownBits =
+        static_cast<uint32_t>(vk::FlagTraits<vk::DataGraphOpticalFlowExecuteFlagBitsARM>::allFlags);
+    if ((static_cast<uint32_t>(info.flags) & ~knownBits) != 0) {
+        throw std::runtime_error("Unknown optical-flow execute flags");
+    }
+    if (info.meanFlowL1NormHint > std::max(flow->width, flow->height)) {
+        throw std::runtime_error("Optical-flow mean flow hint exceeds the input dimensions");
+    }
+    auto &bindingSetState = *bindingSetImpl();
+    bindingSetState.opticalFlowDispatchByExecutableIndex.insert_or_assign(executable.index_, info);
 }
 
 void BindingSet::bindPushConstants(ExecutableView executable, ArrayView<const std::byte> data) {

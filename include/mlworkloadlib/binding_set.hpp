@@ -68,6 +68,9 @@ class BindingSet {
      */
     void bindImage(ResourceView resource, ImageBindingInfo bindingInfo);
 
+    /** @brief Sets frame parameters for subsequent preparations of this optical-flow executable. */
+    void setOpticalFlowDispatchInfo(ExecutableView executable, OpticalFlowDispatchInfo info);
+
     /**
      * @brief Places a runtime-created alias peer relative to its group's BoundMemoryInfo::offset.
      *
