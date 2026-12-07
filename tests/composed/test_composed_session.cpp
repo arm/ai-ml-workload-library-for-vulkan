@@ -89,8 +89,7 @@ void insertAppTensorHandoffBarrier(const vk::raii::Device &device, vk::CommandBu
 
     const auto *const dispatcher = device.getDispatcher();
     ASSERT_NE(dispatcher->vkCmdPipelineBarrier2, nullptr);
-    dispatcher->vkCmdPipelineBarrier2(static_cast<VkCommandBuffer>(commandBuffer),
-                                      reinterpret_cast<const VkDependencyInfo *>(&dependencyInfo));
+    commandBuffer.pipelineBarrier2(dependencyInfo, *dispatcher);
 }
 
 void insertAppBufferHandoffBarrier(const vk::raii::Device &device, vk::CommandBuffer commandBuffer, vk::Buffer buffer,
@@ -113,8 +112,7 @@ void insertAppBufferHandoffBarrier(const vk::raii::Device &device, vk::CommandBu
 
     const auto *const dispatcher = device.getDispatcher();
     ASSERT_NE(dispatcher->vkCmdPipelineBarrier2, nullptr);
-    dispatcher->vkCmdPipelineBarrier2(static_cast<VkCommandBuffer>(commandBuffer),
-                                      reinterpret_cast<const VkDependencyInfo *>(&dependencyInfo));
+    commandBuffer.pipelineBarrier2(dependencyInfo, *dispatcher);
 }
 
 Workload makeOutputAliasedToIntermediateBufferWorkload() {

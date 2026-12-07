@@ -663,9 +663,8 @@ TEST_F(StandaloneComputeSessionExecutionTest, PartialPushConstantsAndEmptyUpdate
         const std::array<int32_t, 2> seed{11, empty ? 71 : 99};
         for (int repeat = 0; repeat < 2; ++repeat) {
             recordAndSubmitCommands(device, queue, queueFamilyIndex, [&](vk::CommandBuffer commandBuffer) {
-                device.getDispatcher()->vkCmdPushConstants(static_cast<VkCommandBuffer>(commandBuffer),
-                                                           static_cast<VkPipelineLayout>(*compatibleLayout),
-                                                           VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(seed), seed.data());
+                commandBuffer.pushConstants(*compatibleLayout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(seed),
+                                            seed.data(), *device.getDispatcher());
                 execution.record(commandBuffer);
             });
             EXPECT_EQ(output.read(1), std::vector<int32_t>{seed[1]});

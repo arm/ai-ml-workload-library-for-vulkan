@@ -38,6 +38,14 @@ the root folder of the project.
 Tests use a focused check set in `tests/.clang-tidy`, inheriting the shared
 warning policy and check options.
 
+Use member functions from the C++ bindings for Vulkan®. Prefer `vk::raii` members
+for owned objects; for borrowed `vk::` handles, pass the owning object's
+dispatcher explicitly. Preserve function-availability checks where required.
+Use the pointer/output-parameter overloads when explicit result handling or
+adopting returned handles before checking errors is necessary. Direct access
+to dispatcher function pointers is appropriate for availability checks and
+test hooks; document any other exception.
+
 ## Python Coding Style
 
 [Black](https://github.com/psf/black) is the code style to use for Python code.

@@ -281,8 +281,7 @@ void recordPipelineBarrier(const vk::raii::Device &device, vk::CommandBuffer com
     if (!dispatcher->vkCmdPipelineBarrier2) {
         throw std::runtime_error("vkCmdPipelineBarrier2 is not available");
     }
-    dispatcher->vkCmdPipelineBarrier2(static_cast<VkCommandBuffer>(commandBuffer),
-                                      reinterpret_cast<const VkDependencyInfo *>(&dependencyInfo));
+    commandBuffer.pipelineBarrier2(dependencyInfo, *dispatcher);
 }
 
 vk::SamplerCreateInfo makeSamplerCreateInfo(const Resource::ImageMetadata::SamplerConfig &samplerConfig) {
@@ -366,20 +365,6 @@ void validateBoundMemoryInfo(const Workload &workload, uint32_t resourceIndex, B
                                  std::to_string(resourceIndex));
     }
 }
-
-#ifdef VK_ARM_tensors2
-vk::MemoryRequirements tensorPlaneMemoryRequirements(const ContextView &contextView, vk::TensorARM tensor,
-                                                     uint32_t planeIndex) {
-    const VkTensorPlaneInfoARM plane{VK_STRUCTURE_TYPE_TENSOR_PLANE_INFO_ARM, nullptr, planeIndex};
-    const VkTensorMemoryRequirementsInfoARM query{VK_STRUCTURE_TYPE_TENSOR_MEMORY_REQUIREMENTS_INFO_ARM, &plane,
-                                                  static_cast<VkTensorARM>(tensor)};
-    VkMemoryRequirements2 requirements{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, nullptr, {}};
-    contextView.device.get().getDispatcher()->vkGetTensorMemoryRequirementsARM(
-        static_cast<VkDevice>(*contextView.device.get()), &query, &requirements);
-    return requirements.memoryRequirements;
-}
-
-#endif
 
 template <typename BoundResources>
 const typename BoundResources::value_type *findBoundResource(const BoundResources &boundResources,
@@ -495,7 +480,8 @@ void PreparedExecution::Impl::validateCallerOwnedTensor(uint32_t resourceIndex, 
         (void)detail::validateScaledTensorRuntimeMetadata(resource.format, resource.shape, valueStrides,
                                                           metadata.scaleShape, *metadata.scaledTensorConfig);
         for (uint32_t planeIndex = 0; planeIndex < planeCount; ++planeIndex) {
-            const auto requirements = tensorPlaneMemoryRequirements(sessionImpl.contextView, tensor, planeIndex);
+            const auto requirements =
+                detail::tensorPlaneMemoryRequirements(sessionImpl.contextView, tensor, planeIndex, true);
             if (requirements.size == 0 || requirements.alignment == 0 || requirements.memoryTypeBits == 0) {
                 throw std::runtime_error("Scaled tensor resource " + std::to_string(resourceIndex) +
                                          " has invalid plane " + std::to_string(planeIndex) + " requirements");
@@ -1263,14 +1249,11 @@ void PreparedExecution::Impl::record(vk::CommandBuffer commandBuffer, const Reco
         const auto &descriptors = descriptorSetStates[executableIndex];
         const auto pipelineBindPoint = detail::pipelineBindPoint(executable.type);
         for (uint32_t set = 0; set < static_cast<uint32_t>(descriptors.descriptorSets.size()); ++set) {
-            auto *const descriptorSet = static_cast<VkDescriptorSet>(*descriptors.descriptorSets[set]);
-            dispatcher->vkCmdBindDescriptorSets(
-                static_cast<VkCommandBuffer>(commandBuffer), static_cast<VkPipelineBindPoint>(pipelineBindPoint),
-                static_cast<VkPipelineLayout>(*compiledExecutable.pipelineLayout), set, 1, &descriptorSet, 0, nullptr);
+            const auto descriptorSet = *descriptors.descriptorSets[set];
+            commandBuffer.bindDescriptorSets(pipelineBindPoint, *compiledExecutable.pipelineLayout, set, descriptorSet,
+                                             {}, *dispatcher);
         }
-        dispatcher->vkCmdBindPipeline(static_cast<VkCommandBuffer>(commandBuffer),
-                                      static_cast<VkPipelineBindPoint>(pipelineBindPoint),
-                                      static_cast<VkPipeline>(*compiledExecutable.pipeline));
+        commandBuffer.bindPipeline(pipelineBindPoint, *compiledExecutable.pipeline, *dispatcher);
         const auto payload = pushConstantsByExecutableIndex.find(static_cast<uint32_t>(executableIndex));
         if (payload != pushConstantsByExecutableIndex.end()) {
             const auto &bytes = payload->second;
@@ -1279,10 +1262,8 @@ void PreparedExecution::Impl::record(vk::CommandBuffer commandBuffer, const Reco
                     continue;
                 }
                 const auto size = static_cast<uint32_t>(std::min<std::size_t>(range.size, bytes.size() - range.offset));
-                dispatcher->vkCmdPushConstants(static_cast<VkCommandBuffer>(commandBuffer),
-                                               static_cast<VkPipelineLayout>(*compiledExecutable.pipelineLayout),
-                                               static_cast<VkShaderStageFlags>(range.stageFlags), range.offset, size,
-                                               bytes.data() + range.offset);
+                commandBuffer.pushConstants(*compiledExecutable.pipelineLayout, range.stageFlags, range.offset, size,
+                                            bytes.data() + range.offset, *dispatcher);
             }
         }
         const auto executableView = sessionState.workload.executable(static_cast<uint32_t>(executableIndex));
@@ -1309,8 +1290,8 @@ void PreparedExecution::Impl::record(vk::CommandBuffer commandBuffer, const Reco
             commandBuffer.dispatchDataGraphARM(*executableState.graphSession,
                                                executable.opticalFlow ? &dispatchInfo : nullptr, *dispatcher);
         } else {
-            dispatcher->vkCmdDispatch(static_cast<VkCommandBuffer>(commandBuffer), executable.dispatchShape[0],
-                                      executable.dispatchShape[1], executable.dispatchShape[2]);
+            commandBuffer.dispatch(executable.dispatchShape[0], executable.dispatchShape[1],
+                                   executable.dispatchShape[2], *dispatcher);
         }
         invokeExecutableHook(ExecutableRecordPhase::After);
     }
