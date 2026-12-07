@@ -80,7 +80,8 @@ template <typename T> std::vector<T> toVector(vgflib::DataView<T> view) {
 
     // Serialized VGF data need not meet the native alignment of T.
     std::vector<T> result(view.size());
-    std::memcpy(result.data(), view.data(), size);
+    // Erase the element type to treat the vector as a byte array for copying.
+    std::memcpy(static_cast<void *>(result.data()), static_cast<const void *>(view.data()), size);
     return result;
 }
 
@@ -169,7 +170,7 @@ uint32_t addDecodedResource(WorkloadBuilder &builder, const vgflib::ModelResourc
     // Vulkan tensor objects represent VGF scalars as one-element tensors.
     // Inline graph constants retain their original rank instead.
     if (kind == ResourceKind::Tensor && role != Resource::Role::Constant && shape.empty()) {
-        shape = {1};
+        shape.push_back(1);
     }
     const auto elementCount = detail::elementCount(shape);
     const auto aliasGroupId = decoder.getAliasGroupId(resourceIndex);
