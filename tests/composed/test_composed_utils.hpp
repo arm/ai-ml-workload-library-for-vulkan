@@ -49,10 +49,12 @@ void main() {
 )";
     description.entryPoint = "main";
     description.dispatch = dispatchForNhwcTensor(shape);
+    auto requirements = tensorRequirements(vk::Format::eR8Sint, std::move(shape));
+    requirements.tensor.usage = vk::TensorUsageFlagBitsARM::eShader;
     description.resources = {
-        {"first_input", 0, 0, ResourceAccess::Read, tensorRequirements(vk::Format::eR8Sint, shape)},
-        {"second_input", 0, 2, ResourceAccess::Read, tensorRequirements(vk::Format::eR8Sint, shape)},
-        {"output", 0, 3, ResourceAccess::Write, tensorRequirements(vk::Format::eR8Sint, std::move(shape))},
+        {"first_input", 0, 0, ResourceAccess::Read, requirements},
+        {"second_input", 0, 2, ResourceAccess::Read, requirements},
+        {"output", 0, 3, ResourceAccess::Write, requirements},
     };
     return description;
 }
@@ -81,10 +83,12 @@ void main() {
 )";
     description.entryPoint = "main";
     description.dispatch = dispatchForNhwcTensor(shape);
+    auto requirements = tensorRequirements(vk::Format::eR8Sint, std::move(shape));
+    requirements.tensor.usage = vk::TensorUsageFlagBitsARM::eShader;
     description.resources = {
-        {"first_input", 0, 1, ResourceAccess::Read, tensorRequirements(vk::Format::eR8Sint, shape)},
-        {"second_input", 0, 4, ResourceAccess::Read, tensorRequirements(vk::Format::eR8Sint, shape)},
-        {"output", 0, 5, ResourceAccess::Write, tensorRequirements(vk::Format::eR8Sint, std::move(shape))},
+        {"first_input", 0, 1, ResourceAccess::Read, requirements},
+        {"second_input", 0, 4, ResourceAccess::Read, requirements},
+        {"output", 0, 5, ResourceAccess::Write, requirements},
     };
     return description;
 }
