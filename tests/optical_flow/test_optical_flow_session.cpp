@@ -46,7 +46,7 @@ class OpticalFlowSession : public RuntimeSessionExecutionTest {
     void SetUp() override {
         RuntimeContextDeviceRequirements requirements;
         requirements.capabilities = RuntimeDeviceCapability::DataGraph | RuntimeDeviceCapability::Compute;
-        requirements.requiredDeviceExtensions = {VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME};
+        requirements.requiredDeviceExtensions.push_back(VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME);
         if (!initialize(requirements)) {
             GTEST_SKIP() << "Optical-flow and compute queue support required";
         }
