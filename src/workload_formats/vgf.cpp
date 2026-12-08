@@ -9,6 +9,7 @@
 
 #    include "internal/workload_builder.hpp"
 
+#    include "internal/status.hpp"
 #    include "internal/utils.hpp"
 
 #    include "vgf-utils/memory_map.hpp"
@@ -55,6 +56,50 @@ class VgfFileStorage final : public detail::WorkloadSourceStorage {
 /*******************************************************************************
  * VGF decoding helpers
  *******************************************************************************/
+
+// Owns decoder objects, but borrows the encoded bytes. The source must outlive
+// these objects and any views obtained from them.
+struct VgfDecoders {
+    std::unique_ptr<vgflib::HeaderDecoder> header;
+    std::unique_ptr<vgflib::ModuleTableDecoder> modules;
+    std::unique_ptr<vgflib::ModelSequenceTableDecoder> sequences;
+    std::unique_ptr<vgflib::ModelResourceTableDecoder> resources;
+    std::unique_ptr<vgflib::ConstantDecoder> constants;
+};
+
+// Decode and verify the header and individual tables. Cross-table references and
+// WL-specific metadata are validated when building the workload. On failure,
+// leave output unchanged. Allocation exhaustion follows the Status policy.
+Status decodeVgfTables(ArrayView<const std::byte> bytes, VgfDecoders &output) {
+    if (bytes.data() == nullptr) {
+        return Status::InvalidArgument;
+    }
+
+    VgfDecoders decoded;
+    decoded.header = vgflib::CreateHeaderDecoder(bytes.data(), vgflib::HeaderSize(), bytes.size());
+    if (!decoded.header) {
+        return Status::InvalidWorkload;
+    }
+
+    // Header verification checks the section ranges against the source size.
+    const auto &header = *decoded.header;
+    decoded.modules =
+        vgflib::CreateModuleTableDecoder(bytes.data() + header.GetModuleTableOffset(), header.GetModuleTableSize());
+    decoded.sequences = vgflib::CreateModelSequenceTableDecoder(bytes.data() + header.GetModelSequenceTableOffset(),
+                                                                header.GetModelSequenceTableSize());
+    decoded.resources = vgflib::CreateModelResourceTableDecoder(bytes.data() + header.GetModelResourceTableOffset(),
+                                                                header.GetModelResourceTableSize());
+    decoded.constants =
+        vgflib::CreateConstantDecoder(bytes.data() + header.GetConstantsOffset(), header.GetConstantsSize());
+    if (!decoded.modules || !decoded.sequences || !decoded.resources || !decoded.constants) {
+        // A null decoder does not distinguish malformed data from an unsupported
+        // format version, so do not infer IncompatibleVersion here.
+        return Status::InvalidWorkload;
+    }
+
+    output = std::move(decoded);
+    return Status::Success;
+}
 
 template <typename Size, typename T> Size checkedDataViewByteSize(vgflib::DataView<T> view) {
     const auto elementCount = view.size();
@@ -303,24 +348,16 @@ void addDecodedDescriptorBinding(const vgflib::ModelSequenceTableDecoder &sequen
 }
 
 void populateVgfWorkload(WorkloadBuilder &builder, const void *data, std::size_t size) {
-    // Header and tables
-    auto header = vgflib::CreateHeaderDecoder(data, vgflib::HeaderSize(), size);
-    if (!header) {
-        throw std::runtime_error("Failed to decode VGF header");
+    VgfDecoders decoded;
+    if (const auto status = decodeVgfTables({static_cast<const std::byte *>(data), size}, decoded);
+        status != Status::Success) {
+        // Preserve the current public error mechanism until the factory API migrates.
+        throw std::runtime_error("Failed to decode VGF: " + std::string(statusMessage(status)));
     }
-
-    const auto *bytes = static_cast<const std::byte *>(data);
-    auto moduleTable =
-        vgflib::CreateModuleTableDecoder(bytes + header->GetModuleTableOffset(), header->GetModuleTableSize());
-    auto modelSequenceTable = vgflib::CreateModelSequenceTableDecoder(bytes + header->GetModelSequenceTableOffset(),
-                                                                      header->GetModelSequenceTableSize());
-    auto modelResourceTable = vgflib::CreateModelResourceTableDecoder(bytes + header->GetModelResourceTableOffset(),
-                                                                      header->GetModelResourceTableSize());
-    auto constantDecoder =
-        vgflib::CreateConstantDecoder(bytes + header->GetConstantsOffset(), header->GetConstantsSize());
-    if (!moduleTable || !modelSequenceTable || !modelResourceTable || !constantDecoder) {
-        throw std::runtime_error("Failed to decode VGF tables");
-    }
+    const auto &moduleTable = decoded.modules;
+    const auto &modelSequenceTable = decoded.sequences;
+    const auto &modelResourceTable = decoded.resources;
+    const auto &constantDecoder = decoded.constants;
 
     // Resources
     builder.reserveResources(modelResourceTable->size());

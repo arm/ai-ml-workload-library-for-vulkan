@@ -17,6 +17,7 @@
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_format_traits.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +36,26 @@ using namespace mlsdk::workloadlib;
 using namespace mlsdk::workloadlib::test;
 
 } // namespace
+
+TEST(VgfWorkload, RejectsMalformedHeaderOrTables) {
+    const auto data = writeVgf([](Encoder &) {});
+    const auto header = CreateHeaderDecoder(data.data(), HeaderSize(), data.size());
+    ASSERT_NE(header, nullptr);
+
+    EXPECT_THROW((void)Workload::fromVGF(ArrayView<const std::byte>{}), std::runtime_error);
+    const ArrayView<const std::byte> truncated{asVgfBytes(data).data(), HeaderSize() - 1};
+    EXPECT_THROW((void)Workload::fromVGF(truncated), std::runtime_error);
+
+    const std::array<uint64_t, 5> offsets = {0, header->GetModuleTableOffset(), header->GetModelSequenceTableOffset(),
+                                             header->GetModelResourceTableOffset(), header->GetConstantsOffset()};
+    for (const auto offset : offsets) {
+        SCOPED_TRACE(offset);
+        auto malformed = data;
+        ASSERT_LE(offset + sizeof(uint32_t), malformed.size());
+        std::fill_n(malformed.data() + static_cast<std::size_t>(offset), sizeof(uint32_t), '\xff');
+        EXPECT_THROW((void)Workload::fromVGF(asVgfBytes(malformed)), std::runtime_error);
+    }
+}
 
 /*******************************************************************************
  * Positive coverage

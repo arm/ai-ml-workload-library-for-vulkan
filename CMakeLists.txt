@@ -104,6 +104,7 @@ set(ML_WORKLOAD_LIB_SOURCES
     src/internal/optical_flow.cpp
     src/internal/runtime_resource.cpp
     src/internal/session_tiling.cpp
+    src/internal/status.cpp
     src/internal/utils.cpp
     src/internal/workload_builder.cpp
     src/prepared_execution.cpp
