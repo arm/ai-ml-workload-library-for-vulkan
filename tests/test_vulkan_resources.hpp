@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -46,7 +47,11 @@ struct Tensor {
     std::size_t numElements() const { return Tensor::numElements(shape); }
 
     static std::size_t numElements(const std::vector<int64_t> &shape) {
-        return static_cast<std::size_t>(detail::elementCount(shape));
+        vk::DeviceSize count = 0;
+        if (detail::elementCount(shape, count) != Status::Success) {
+            throw std::runtime_error("Test tensor element count overflow");
+        }
+        return static_cast<std::size_t>(count);
     }
 
     void fill(int8_t value, std::size_t elements) const {

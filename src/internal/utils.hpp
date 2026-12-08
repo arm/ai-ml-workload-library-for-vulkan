@@ -6,6 +6,7 @@
 #pragma once
 
 #include "mlworkloadlib/context.hpp"
+#include "mlworkloadlib/status.hpp"
 #include "mlworkloadlib/workload_types.hpp"
 
 #include <vulkan/vulkan_raii.hpp>
@@ -27,15 +28,16 @@ struct Resource;
 ResourceKind resourceKind(vk::DescriptorType descriptorType) noexcept;
 std::string_view resourceKindName(ResourceKind kind) noexcept;
 
-vk::DeviceSize elementCount(const std::vector<int64_t> &shape);
+// Empty or unresolved shapes produce a zero element count.
+Status elementCount(const std::vector<int64_t> &shape, vk::DeviceSize &output) noexcept;
 bool isKnownFormat(vk::Format format);
 bool hasKnownFormatByteSize(vk::Format format);
-vk::DeviceSize byteSizeFromShapeAndStride(const std::vector<int64_t> &shape, const std::vector<int64_t> &stride,
-                                          vk::DeviceSize elementSize, std::string_view description);
-vk::DeviceSize storageBufferByteSize(vk::DeviceSize explicitByteSize, vk::Format format,
-                                     const std::vector<int64_t> &shape, const std::vector<int64_t> &stride,
-                                     vk::DeviceSize fallbackElementCount = 0);
-vk::DeviceSize formatByteSize(vk::Format format);
+Status byteSizeFromShapeAndStride(const std::vector<int64_t> &shape, const std::vector<int64_t> &stride,
+                                  vk::DeviceSize elementSize, vk::DeviceSize &output) noexcept;
+Status storageBufferByteSize(vk::DeviceSize explicitByteSize, vk::Format format, const std::vector<int64_t> &shape,
+                             const std::vector<int64_t> &stride, vk::DeviceSize fallbackElementCount,
+                             vk::DeviceSize &output) noexcept;
+Status formatByteSize(vk::Format format, vk::DeviceSize &output) noexcept;
 vk::DeviceSize resourceByteSize(const Resource &resource);
 
 void validateSpecializationInfo(const SpecializationInfo &specializationInfo, std::string_view description);

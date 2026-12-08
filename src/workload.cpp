@@ -367,16 +367,21 @@ vk::DeviceSize ResourceRequirementsView::elementCount() const {
     if (resource.elementCount != 0) {
         return resource.elementCount;
     }
+    vk::DeviceSize count = 0;
+    Status status = Status::Success;
     if (!resource.shape.empty()) {
-        return detail::elementCount(resource.shape);
-    }
-    if (std::holds_alternative<Resource::ImageMetadata>(resource.metadata) && detail::isKnownFormat(resource.format)) {
+        status = detail::elementCount(resource.shape, count);
+    } else if (std::holds_alternative<Resource::ImageMetadata>(resource.metadata) &&
+               detail::isKnownFormat(resource.format)) {
         if (const auto extent = resource.imageExtentIfKnown()) {
-            return detail::elementCount(
-                {extent->width, extent->height, extent->depth, vk::componentCount(resource.format)});
+            status = detail::elementCount(
+                {extent->width, extent->height, extent->depth, vk::componentCount(resource.format)}, count);
         }
     }
-    return 0;
+    if (status != Status::Success) {
+        throw std::runtime_error("Workload element count overflow");
+    }
+    return count;
 }
 
 vk::DeviceSize ResourceRequirementsView::byteSize() const {
