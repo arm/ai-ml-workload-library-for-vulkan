@@ -30,10 +30,8 @@ extensions = [
     "sphinx_rtd_theme",
     "sphinx.ext.autosectionlabel",
     "myst_parser",
-    "sphinxcontrib.plantuml",
 ]
 
-plantuml_output_format = "svg_img"
 
 # Disable converting double-dash to typographical en-dash
 smartquotes_action = "qe"
