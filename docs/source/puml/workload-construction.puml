@@ -16,9 +16,12 @@ alt VGF file or bytes
   app -> factory : Workload::fromVGF(...)
   factory -> factory : Decode VGF tables
   factory -> builder : Resources, modules, constants,\nordered executables and bindings
-else Standalone description
+else Standalone compute or graph description
   app -> factory : Workload::fromComputeShader(...)\nor Workload::fromDataGraph(...)
   factory -> builder : Module and resource metadata;\none executable and its bindings
+else Standalone optical-flow description
+  app -> factory : Workload::fromOpticalFlow(...)
+  factory -> builder : Role-indexed images and one\nmodule-free graph executable
 end
 builder -> builder : Finalize indices:\npublic resources,\nplaceholder modules
 builder --> factory : Common workload representation
