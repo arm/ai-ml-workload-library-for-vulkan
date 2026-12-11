@@ -72,15 +72,12 @@ class AliasMemoryValidationMock {
         : getBufferRequirements2(device.getDispatcher()->vkGetBufferMemoryRequirements2),
           getImageRequirements2(device.getDispatcher()->vkGetImageMemoryRequirements2) {
         const auto &dispatcher = *device.getDispatcher();
-        ON_CALL(*this, GetBufferMemoryRequirements)
-            .WillByDefault(testing::Invoke(dispatcher.vkGetBufferMemoryRequirements));
-        ON_CALL(*this, GetTensorMemoryRequirements)
-            .WillByDefault(testing::Invoke(dispatcher.vkGetTensorMemoryRequirementsARM));
-        ON_CALL(*this, GetImageMemoryRequirements)
-            .WillByDefault(testing::Invoke(dispatcher.vkGetImageMemoryRequirements));
-        ON_CALL(*this, BindBufferMemory).WillByDefault(testing::Invoke(dispatcher.vkBindBufferMemory));
-        ON_CALL(*this, BindTensorMemory).WillByDefault(testing::Invoke(dispatcher.vkBindTensorMemoryARM));
-        ON_CALL(*this, BindImageMemory).WillByDefault(testing::Invoke(dispatcher.vkBindImageMemory));
+        ON_CALL(*this, GetBufferMemoryRequirements).WillByDefault(dispatcher.vkGetBufferMemoryRequirements);
+        ON_CALL(*this, GetTensorMemoryRequirements).WillByDefault(dispatcher.vkGetTensorMemoryRequirementsARM);
+        ON_CALL(*this, GetImageMemoryRequirements).WillByDefault(dispatcher.vkGetImageMemoryRequirements);
+        ON_CALL(*this, BindBufferMemory).WillByDefault(dispatcher.vkBindBufferMemory);
+        ON_CALL(*this, BindTensorMemory).WillByDefault(dispatcher.vkBindTensorMemoryARM);
+        ON_CALL(*this, BindImageMemory).WillByDefault(dispatcher.vkBindImageMemory);
     }
 
     ~AliasMemoryValidationMock() = default;
