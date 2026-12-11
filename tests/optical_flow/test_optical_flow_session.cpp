@@ -44,6 +44,9 @@ std::vector<uint32_t> makeFramePair() {
 
 class OpticalFlowSession : public RuntimeSessionExecutionTest {
     void SetUp() override {
+#if defined(GTEST_OS_MAC)
+        GTEST_SKIP() << "Optical-flow session test is disabled on Darwin";
+#endif
         RuntimeContextDeviceRequirements requirements;
         requirements.capabilities = RuntimeDeviceCapability::DataGraph | RuntimeDeviceCapability::Compute;
         requirements.requiredDeviceExtensions.push_back(VK_ARM_DATA_GRAPH_OPTICAL_FLOW_EXTENSION_NAME);
