@@ -2,7 +2,75 @@
 
 ---
 
-## Unreleased
+## Version 0.12.0 – *Experimental MXFP & Executable Runtime Controls*
+
+### Resource Binding and Execution
+
+- Added optical flow dispatch support through `VK_ARM_data_graph_optical_flow`.
+- Added experimental block-scaled tensor requirements and graph constants,
+  exposing block shape, E8M0 scale format and derived scale shape while retaining
+  one logical binding per tensor. MXFP/E8M0 graph constants use 32-value blocks
+  through `VK_ARM_tensors2`.
+- Added runtime-owned value and scale plane allocation, including unaliased
+  intermediates, and preparation of caller-owned tensors with both planes bound.
+  `TensorAllocation::planeMemory()` exposes plane memory; `memory()` rejects
+  scaled tensors. Scaled alias groups remain unsupported.
+- Added session-wide compilation policy and shared per-executable pipeline creation reports.
+- Added executable pipeline cache overrides through `Session::setExecutableOptions()`,
+  including explicit disabling of the session default cache.
+- Fixed preparation of repeated bindings to the same external image and
+  subresource range without requiring an alias group, while retaining checks
+  for conflicting layouts and alias groups.
+- Fixed preparation of executables that require no descriptor sets.
+- Added compute executable push-constant layout overrides through
+  `Session::setPushConstantSize()` and effective size inspection through
+  `Session::pushConstantSize()`, including layouts absent from a VGF.
+- Added executable-specific specialization overrides and effective inspection
+  through `Session::setSpecializationInfo()` and `Session::specializationInfo()`.
+- Added per-executable code replacement through
+  `Session::bindModule(ExecutableView, ModuleImplementation)`, with optional
+  replacement entry points for executable and placeholder bindings. Placeholder
+  modules can be rebound until shared pipelines are compiled.
+- Added original workload access through `Session::workload()` and
+  `BindingSet::workload()`, and original specialization and push-constant size
+  inspection through `ExecutableView`.
+- Push-constant payloads are copied per executable, allowing different sizes and
+  values within a workload. `BindingSet::pushConstants(executable)` returns a
+  copy, and `prepare()` captures all payloads for that execution.
+  `BindingSet::bindPushConstants()` accepts partial payloads and explicit empty
+  updates, preserving untouched compatible state in caller-owned Vulkan® command
+  buffers.
+- Added optional `CompiledExecution` for sharing compiled pipelines and layouts
+  across sessions for the same context and workload, while retaining separate
+  per-session state.
+- Added execution instrumentation and graph diagnostics for caller-owned
+  per-executable profiling, pipeline robustness, neural statistics, graph
+  properties, and session-memory inspection.
+- Runtime-owned contexts can select compute, data-graph shader-module, and
+  tensor requirements while retaining the existing defaults.
+- Added per-session tensor and image tiling selection, with validation and
+  alias-group-aware defaults for library- and caller-owned resources.
+- Allowed compatible external image view ranges to be selected at binding time.
+- Added experimental data-graph binary pipelines from caller-provided bytes,
+  with both storage modes and an optional opaque selector, plus per-segment
+  external binaries in VGF workloads through an optional
+  `ExternalDataGraphBinary` marker. Other executables retain their modules.
+- Support session-selected tensor strides and per-binding offsets for alias peers
+  sharing external memory, with range, alignment, and memory-requirement checks
+  before binding.
+- Expanded supported formats with corresponding resource metadata size calculations.
+- Reject negative resource strides and tensor or storage-buffer byte-size
+  overflow during VGF workload import.
+
+### Breaking API Changes
+
+- Changed memory-based `Workload::fromVGF()` to take
+  `ArrayView<const std::byte>` instead of a pointer and byte count.
+- Replaced workload-wide `BindingSet::bindPushConstants(data, size)` with
+  `bindPushConstants(executable, ArrayView<const std::byte>)`.
+- Changed rank-3 VGF image shapes from width/height/depth to HWC.
+- Changed `SpecializationInfo::data` and
+  `DataGraphPipelineMetadataView::specializationData()` to use `std::byte`.
 
 ### Bug Fixes
 
@@ -15,22 +83,10 @@
 - Stop GLSL compilation when compiler process initialization fails and finalize
   the process only after successful initialization.
 
-### Breaking API Changes
-
-- Changed memory-based `Workload::fromVGF()` to take
-  `ArrayView<const std::byte>` instead of a pointer and byte count.
-- Replaced workload-wide `BindingSet::bindPushConstants(data, size)` with
-  `bindPushConstants(executable, ArrayView<const std::byte>)`.
-- Changed rank-3 VGF image shapes from width/height/depth to HWC.
-- Changed `SpecializationInfo::data` and
-  `DataGraphPipelineMetadataView::specializationData()` to use `std::byte`.
-
 ### Build, Packaging & Dependencies
 
-- Prefer dependency Vulkan® headers over installed headers on AppleClang so
-  draft tensor support is compiled into Darwin builds. Follow the existing
-  SPIR-V™ Tools pattern for include ordering while retaining system-header
-  warning suppression, including when a dependency already created the target.
+- Preferred dependency Vulkan® headers on Darwin so installed headers do not
+  hide draft tensor support.
 - **Breaking build change.** Source builds now require CMake 3.31 or later
   and Ninja 1.11 or later. Standalone documentation builds also require
   CMake 3.31 or later.
@@ -47,71 +103,6 @@
 - Fixed HLSL backend linking on Darwin by omitting unsupported GNU archive group
   linker options.
 - Raised the minimum supported Python version from 3.10 to 3.11.
-
-### Resource Binding and Execution
-
-- Added optical flow dispatch support though `VK_ARM_data_graph_optical_flow`.
-- Added experimental support for inspecting block shape, symbolic E8M0 scale
-  format, and derived scale shape in standalone and VGF tensor requirements, including
-  graph constants. Each scaled tensor retains one logical binding.
-- Added experimental submission of MXFP/E8M0 graph constants with 32-value
-  blocks through `VK_ARM_tensors2`.
-- Added runtime-owned allocation of value and scale planes for block-scaled
-  tensors, including unaliased intermediates. `TensorAllocation::planeMemory()`
-  exposes each plane's memory, while `memory()` rejects scaled tensors. Scaled
-  alias groups are rejected.
-- Added experimental support for preparing caller-owned block-scaled tensors
-  whose value and scale planes are already bound.
-- Added session-wide compilation policy and shared per-executable pipeline creation reports.
-- Added executable pipeline cache overrides through `Session::setExecutableOptions()`,
-  including explicit disabling of the session default cache.
-- Fixed preparation of repeated bindings to the same external image and
-  subresource range without requiring an alias group, while retaining checks
-  for conflicting layouts and alias groups.
-- Fixed preparation of executables that require no descriptor sets.
-- Added compute executable push-constant layout overrides through
-  `Session::setPushConstantSize()` and effective size inspection through
-  `Session::pushConstantSize()`, including layouts absent from a VGF.
-- Added executable-specific specialization overrides and effective inspection
-  through `Session::setSpecializationInfo()` and `Session::specializationInfo()`.
-- Added `Session::bindModule(ExecutableView, ModuleImplementation)` to supply or
-  replace code independently for each executable.
-- Added optional replacement entry points through `ModuleImplementation::entryPoint`
-  for executable and placeholder module bindings.
-- Added original workload access through `Session::workload()` and
-  `BindingSet::workload()`, and original specialization and push-constant size
-  inspection through `ExecutableView`.
-- Push-constant payloads are copied per executable, allowing different sizes and
-  values within a workload. `BindingSet::pushConstants(executable)` returns a
-  copy, and `prepare()` captures all payloads for that execution.
-  `BindingSet::bindPushConstants()` accepts partial payloads and explicit empty
-  updates, preserving untouched compatible state in caller-owned Vulkan® command
-  buffers.
-- Added optional `CompiledExecution` for sharing compiled pipelines and layouts
-  across sessions for the same context and workload, while retaining separate
-  per-session state.
-- Added execution instrumentation and graph diagnostics for caller-owned
-  per-executable profiling, pipeline robustness, neural statistics, graph
-  properties, and session-memory inspection.
-- Placeholder modules can be rebound before shared pipelines are compiled, but
-  cannot be bound after compilation.
-- Runtime-owned contexts can select compute, data-graph shader-module, and
-  tensor requirements while retaining the existing defaults.
-- Added per-session tensor and image tiling selection, with validation and
-  alias-group-aware defaults for library- and caller-owned resources.
-- Allowed compatible external image view ranges to be selected at binding time.
-- Added experimental standalone data-graph binary pipeline creation from
-  caller-provided bytes, with both storage modes and an optional opaque
-  pipeline selector.
-- Added experimental per-segment use of external data-graph binaries in VGF
-  workloads, including an optional `ExternalDataGraphBinary` graph-module
-  marker; other graph and compute executables keep their modules.
-- Support session-selected tensor strides and per-binding offsets for alias peers
-  sharing external memory, with range, alignment, and memory-requirement checks
-  before binding.
-- Expanded supported formats with corresponding resource metadata size calculations
-- Reject negative resource strides and tensor or storage-buffer byte-size
-  overflow during VGF workload import.
 
 ## Version 0.11.0 – *Initial Public Release*
 
