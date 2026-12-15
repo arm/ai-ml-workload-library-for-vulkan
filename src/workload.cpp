@@ -2,7 +2,6 @@
  * SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "internal/module_compiler.hpp"
 #include "internal/optical_flow.hpp"
 #include "internal/session_tiling.hpp"
 #include "internal/utils.hpp"
@@ -243,20 +242,6 @@ std::optional<uint32_t> publicResourceIndexForInternalResourceIndex(const Worklo
 }
 
 } // namespace
-
-/*******************************************************************************
- * Feature support
- *******************************************************************************/
-
-bool supports(Feature feature) {
-    switch (feature) {
-    case Feature::GlslModules:
-        return detail::supportsGlslModules();
-    case Feature::HlslModules:
-        return detail::supportsHlslModules();
-    }
-    return false;
-}
 
 /*******************************************************************************
  * Lifetime

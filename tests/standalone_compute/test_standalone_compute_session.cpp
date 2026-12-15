@@ -207,20 +207,36 @@ TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsRep
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntryPoint) {
-    for (const auto feature : {Feature::GlslModules, Feature::HlslModules}) {
-        SCOPED_TRACE(feature == Feature::GlslModules ? "GLSL" : "HLSL");
+    for (const auto kind : {ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl}) {
+        SCOPED_TRACE(kind == ModuleCodeKind::Glsl ? "GLSL" : "HLSL");
         auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
         auto context = wrappedContext();
-        auto compilerOutput = test::sourceCompilerSpirv("replacement");
-        Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
-        auto implementation = feature == Feature::GlslModules ? makeGlslAddInt32BuffersDescription().module
-                                                              : makeHlslAddInt32BuffersDescription().module;
-        if (feature == Feature::HlslModules) {
+        struct CompilerState {
+            ModuleCodeKind kind;
+            std::vector<uint32_t> words;
+            unsigned calls = 0;
+        } state{kind, test::sourceCompilerSpirv("replacement")};
+        SessionOptions options;
+        options.sourceCompiler = {
+            [](void *context, const SourceCompileRequest &request, SourceCompileOutput &output) noexcept {
+                auto &state = *static_cast<CompilerState *>(context);
+                ++state.calls;
+                EXPECT_EQ(request.codeKind, state.kind);
+                EXPECT_EQ(request.entryPoint, "replacement");
+                output.spirv = state.words;
+                return Status::Success;
+            },
+            &state};
+        Session session(context, workload, options);
+        auto implementation = kind == ModuleCodeKind::Glsl ? makeGlslAddInt32BuffersDescription().module
+                                                           : makeHlslAddInt32BuffersDescription().module;
+        if (kind == ModuleCodeKind::Hlsl) {
             replace(implementation.source, "void main(", "void replacement(");
         }
         implementation.entryPoint = "replacement";
         session.bindModule(workload.executable(0), std::move(implementation));
         session.configure();
+        EXPECT_EQ(state.calls, 1u);
         EXPECT_EQ(workload.executable(0).module().entryPoint(), "main");
 
         constexpr size_t elements = 10;
@@ -249,6 +265,22 @@ TEST_F(StandaloneComputeSessionExecutionTest, WrapUsesCallerOwnedVulkanObjects) 
     EXPECT_EQ(&contextView.device.get(), &device);
     EXPECT_EQ(&contextView.queue.get(), &queue);
     EXPECT_EQ(contextView.queueFamilyIndex, queueFamilyIndex);
+}
+
+TEST_F(StandaloneComputeSessionExecutionTest, SourceModulesRequireCompilerCallbacks) {
+    for (const auto kind : {ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl}) {
+        auto description = makeGlslAddInt32BuffersDescription();
+        description.module.codeKind = kind;
+        auto workload = Workload::fromComputeShader(std::move(description));
+        auto context = wrappedContext();
+        Session session(context, workload);
+        try {
+            session.configure();
+            FAIL() << "Expected missing compiler failure";
+        } catch (const std::runtime_error &error) {
+            EXPECT_NE(std::string_view(error.what()).find("Unsupported"), std::string_view::npos);
+        }
+    }
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, HlslCallbackFailureIncludesDiagnostics) {

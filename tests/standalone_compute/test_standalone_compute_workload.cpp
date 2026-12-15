@@ -81,20 +81,6 @@ TEST(StandaloneComputeWorkload, ExposesPublicExecutablesBindingsResourcesAndDisp
     EXPECT_EQ(result.requirements().byteSize(), 10 * sizeof(int32_t));
 }
 
-TEST(StandaloneComputeWorkload, ReportsSourceModuleSupport) {
-#ifdef ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT
-    EXPECT_TRUE(supports(Feature::GlslModules));
-#else
-    EXPECT_FALSE(supports(Feature::GlslModules));
-#endif
-
-#ifdef ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT
-    EXPECT_TRUE(supports(Feature::HlslModules));
-#else
-    EXPECT_FALSE(supports(Feature::HlslModules));
-#endif
-}
-
 TEST(StandaloneComputeWorkload, PreservesExplicitBufferSize) {
     for (const auto format : {vk::Format::eUndefined, vk::Format::eR32Sint}) {
         SCOPED_TRACE(static_cast<int32_t>(format));

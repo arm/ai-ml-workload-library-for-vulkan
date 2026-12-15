@@ -59,8 +59,6 @@ option(ML_WORKLOAD_LIB_BUILD_TESTS "Build ML Workload Library unit tests" OFF)
 option(ML_WORKLOAD_LIB_BUILD_SHARED "Build ML Workload Library as a shared library" OFF)
 option(ML_WORKLOAD_LIB_ENABLE_COVERAGE "Enable GCC code coverage instrumentation" OFF)
 option(ML_WORKLOAD_LIB_ENABLE_FUZZER "Enable mlworkloadlib_fuzzer, it requires clang/LLVM libFuzzer." OFF)
-option(ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT "Build ML Workload Library with GLSL source module support" OFF)
-option(ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT "Build ML Workload Library with HLSL source module support" OFF)
 option(ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT "Build ML Workload Library with VGF workload support" ON)
 set(ML_SDK_ML_WORKLOAD_LIB_COMPILE_OPTIONS "${ML_SDK_ML_WORKLOAD_LIB_COMPILE_OPTIONS}" CACHE STRING
     "Additional compile options for ML Workload Library")
@@ -84,18 +82,6 @@ include(vulkan-headers)
 if(ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT)
     include(vgf-lib)
 endif()
-if(ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT AND EXISTS "${SPIRV_TOOLS_PATH}/CMakeLists.txt")
-    # Select the configured SPIR-V Tools before DXC adds its bundled checkout.
-    include(spirv-headers)
-    include(spirv-tools)
-endif()
-if(ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT)
-    include(glslang)
-endif()
-if(ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-    include(dxc)
-endif()
-
 set(ML_WORKLOAD_LIB_SOURCES
     src/binding_set.cpp
     src/compiled_execution.cpp
@@ -199,64 +185,6 @@ if(ML_WORKLOAD_LIB_BUILD_SHARED)
     endif()
 endif()
 
-function(mlworkloadlib_add_source_module_backend target_name source)
-    set(object_target "${target_name}_objects")
-    add_library(${object_target} OBJECT ${source})
-    mlworkloadlib_enable_coverage(${object_target})
-
-    target_include_directories(${object_target}
-        PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/src
-    )
-
-    target_link_libraries(${object_target}
-        PRIVATE
-            mlworkloadlib
-            ${ARGN}
-    )
-
-    target_compile_options(${object_target} PRIVATE
-        ${ML_SDK_ML_WORKLOAD_LIB_COMPILE_OPTIONS}
-        ${ML_WORKLOAD_LIB_NO_RTTI_COMPILE_OPTION}
-    )
-
-    add_library(${target_name} STATIC $<TARGET_OBJECTS:${object_target}>)
-
-    target_sources(${target_name} INTERFACE $<TARGET_OBJECTS:${object_target}>)
-
-    target_include_directories(${target_name}
-        PUBLIC
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-    )
-
-    target_link_libraries(${target_name}
-        PUBLIC
-            mlworkloadlib
-            ${ARGN}
-    )
-
-    target_compile_options(${target_name} PRIVATE ${ML_SDK_ML_WORKLOAD_LIB_COMPILE_OPTIONS})
-endfunction()
-
-if(ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT)
-    mlworkloadlib_add_source_module_backend(mlworkloadlib_glsl_glslang src/internal/glsl_compiler.cpp
-        "$<BUILD_LOCAL_INTERFACE:glslang::glslang>"
-        "$<BUILD_LOCAL_INTERFACE:glslang::glslang-default-resource-limits>"
-        "$<BUILD_LOCAL_INTERFACE:glslang::SPIRV>"
-    )
-endif()
-
-if(ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-    mlworkloadlib_add_source_module_backend(mlworkloadlib_hlsl_dxc src/internal/hlsl_compiler.cpp
-        mlworkloadlib_dxc
-    )
-
-    target_compile_definitions(mlworkloadlib_hlsl_dxc_objects PRIVATE ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-    target_compile_definitions(mlworkloadlib_hlsl_dxc INTERFACE ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-endif()
-
 add_subdirectory(utils)
 add_subdirectory(samples)
 
@@ -272,20 +200,6 @@ if(ML_WORKLOAD_LIB_BUILD_SHARED)
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    )
-endif()
-
-if(ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT)
-    install(TARGETS mlworkloadlib_glsl_glslang
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    )
-endif()
-
-if(ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-    install(TARGETS mlworkloadlib_hlsl_dxc
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
 endif()
 

@@ -1,0 +1,80 @@
+;
+; SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+; SPDX-License-Identifier: Apache-2.0
+;
+               OpCapability Shader
+               OpCapability Int8
+               OpCapability TensorsARM
+               OpExtension "SPV_ARM_tensors"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID %firstInput %secondInput %outputData
+               OpExecutionMode %main LocalSize 1 1 1
+               OpName %main "main"
+               OpName %coords "coords"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %firstInput "firstInput"
+               OpName %firstValue "firstValue"
+               OpName %secondInput "secondInput"
+               OpName %secondValue "secondValue"
+               OpName %outputData "outputData"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %firstInput NonWritable
+               OpDecorate %firstInput Binding 0
+               OpDecorate %firstInput DescriptorSet 0
+               OpDecorate %secondInput NonWritable
+               OpDecorate %secondInput Binding 2
+               OpDecorate %secondInput DescriptorSet 0
+               OpDecorate %outputData NonReadable
+               OpDecorate %outputData Binding 3
+               OpDecorate %outputData DescriptorSet 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_4 = OpConstant %uint 4
+%_arr_uint_uint_4 = OpTypeArray %uint %uint_4
+%_ptr_Function__arr_uint_uint_4 = OpTypePointer Function %_arr_uint_uint_4
+     %uint_0 = OpConstant %uint 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+%_ptr_Input_uint = OpTypePointer Input %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+       %char = OpTypeInt 8 1
+         %27 = OpTypeTensorARM %char %uint_4
+%_ptr_UniformConstant_27 = OpTypePointer UniformConstant %27
+ %firstInput = OpVariable %_ptr_UniformConstant_27 UniformConstant
+%_ptr_Function_char = OpTypePointer Function %char
+%secondInput = OpVariable %_ptr_UniformConstant_27 UniformConstant
+ %outputData = OpVariable %_ptr_UniformConstant_27 UniformConstant
+         %46 = OpConstantComposite %v3uint %uint_1 %uint_1 %uint_1
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+     %coords = OpVariable %_ptr_Function__arr_uint_uint_4 Function
+ %firstValue = OpVariable %_ptr_Function_char Function
+%secondValue = OpVariable %_ptr_Function_char Function
+         %17 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_0
+         %18 = OpLoad %uint %17
+         %20 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_1
+         %21 = OpLoad %uint %20
+         %23 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_2
+         %24 = OpLoad %uint %23
+         %25 = OpCompositeConstruct %_arr_uint_uint_4 %uint_0 %18 %21 %24
+               OpStore %coords %25
+         %30 = OpLoad %27 %firstInput
+         %31 = OpLoad %_arr_uint_uint_4 %coords
+         %34 = OpTensorReadARM %char %30 %31
+               OpStore %firstValue %34
+         %36 = OpLoad %27 %secondInput
+         %37 = OpLoad %_arr_uint_uint_4 %coords
+         %39 = OpTensorReadARM %char %36 %37
+               OpStore %secondValue %39
+         %41 = OpLoad %27 %outputData
+         %42 = OpLoad %_arr_uint_uint_4 %coords
+         %43 = OpLoad %char %firstValue
+         %44 = OpLoad %char %secondValue
+         %45 = OpIAdd %char %43 %44
+               OpTensorWriteARM %41 %42 %45
+               OpReturn
+               OpFunctionEnd

@@ -802,10 +802,6 @@ TEST_F(ComposedSessionExecutionTest, RunSacFanInDagFromTwoSacOutputsToOneSacRead
 
 #ifdef ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT
 TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacSequenceWithoutLibraryComposition) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled";
-    }
-
     /***************************************************************************
      * Workloads and context
      **************************************************************************/
@@ -898,10 +894,6 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacSequenceWithoutLibraryCompos
 }
 
 TEST_F(ComposedSessionExecutionTest, RecordSacMultiSegmentVgfSacSequenceWithoutLibraryComposition) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled";
-    }
-
     /***************************************************************************
      * Workloads and context
      **************************************************************************/
@@ -995,10 +987,6 @@ TEST_F(ComposedSessionExecutionTest, RecordSacMultiSegmentVgfSacSequenceWithoutL
 }
 
 TEST_F(ComposedSessionExecutionTest, RecordSacVgfSagSacSequenceWithoutLibraryComposition) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled";
-    }
-
     /***************************************************************************
      * Workloads and context
      **************************************************************************/

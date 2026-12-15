@@ -609,7 +609,7 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
             moduleForExecutable(workload, moduleImplementations, executableModuleImplementations, executableIndex);
         const bool isSource =
             compiledModule.codeKind == ModuleCodeKind::Glsl || compiledModule.codeKind == ModuleCodeKind::Hlsl;
-        if (isSource && options.sourceCompiler.compile != nullptr) {
+        if (isSource) {
             SourceCompileOutput output;
             const auto status =
                 detail::compileSourceModule(compiledModule, executable.type, options.sourceCompiler, output);
@@ -620,7 +620,19 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
             }
             compiledModule.code = std::move(output.spirv);
         } else {
-            detail::compileModuleToSpirv(compiledModule, executable.type);
+            switch (compiledModule.codeKind) {
+            case ModuleCodeKind::Spirv:
+                if (compiledModule.code.empty()) {
+                    throw std::runtime_error("SPIR-V module code must not be empty");
+                }
+                break;
+            case ModuleCodeKind::ExternalDataGraphBinary:
+                throw std::runtime_error("External data-graph binary module requires Session::bindDataGraphBinary()");
+            case ModuleCodeKind::Missing:
+                throw std::runtime_error("Workload module requires an application-supplied implementation");
+            default:
+                throw std::runtime_error("Unsupported workload module code kind");
+            }
         }
         compiledExecutable.shaderModule = createShaderModule(compiledModule, contextView);
     }

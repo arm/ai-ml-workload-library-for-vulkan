@@ -45,7 +45,7 @@ using SourceCompileCallback = Status (*)(void *userData, const SourceCompileRequ
  * Keep the callback and context alive while sessions can compile. Separate
  * sessions may call the same callback concurrently; synchronize shared state.
  * Dispatch using request.codeKind and return Unsupported for unsupported languages.
- * A null callback selects the built-in backend, if available.
+ * A null callback leaves source compilation unsupported.
  */
 struct SourceCompiler {
     SourceCompileCallback compile = nullptr;

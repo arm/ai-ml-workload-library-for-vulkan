@@ -81,22 +81,13 @@ target_compile_definitions(mlworkloadlib_tests PRIVATE
     ML_WORKLOAD_LIB_SAMPLE_IMAGE_MIPS_SPVASM="${CMAKE_CURRENT_SOURCE_DIR}/resources/spvasm/sample_image_mips.spvasm"
     ML_WORKLOAD_LIB_READ_STORAGE_IMAGE_SPVASM="${CMAKE_CURRENT_SOURCE_DIR}/resources/spvasm/read_storage_image.spvasm"
     ML_WORKLOAD_LIB_BUFFER_TO_STORAGE_IMAGE_SPVASM="${CMAKE_CURRENT_SOURCE_DIR}/resources/spvasm/buffer_to_storage_image.spvasm"
+    ML_WORKLOAD_LIB_TENSOR_ADD_SPVASM="${CMAKE_CURRENT_SOURCE_DIR}/resources/spvasm/tensor_add.spvasm"
     ML_WORKLOAD_LIB_GLSL_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources/glsl"
 )
 
 target_compile_options(mlworkloadlib_tests PRIVATE ${ML_SDK_ML_WORKLOAD_LIB_COMPILE_OPTIONS})
 mlworkloadlib_enable_coverage(mlworkloadlib_tests)
 
-if(ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT)
-    target_link_libraries(mlworkloadlib_tests PRIVATE mlworkloadlib_glsl_glslang)
-    target_compile_definitions(mlworkloadlib_tests PRIVATE ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT)
-endif()
-
-if(ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-    target_sources(mlworkloadlib_tests PRIVATE test_hlsl_compiler.cpp)
-    target_link_libraries(mlworkloadlib_tests PRIVATE mlworkloadlib_hlsl_dxc)
-    target_compile_definitions(mlworkloadlib_tests PRIVATE ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT)
-endif()
 
 if(NOT ANDROID)
     gtest_discover_tests(mlworkloadlib_tests PROPERTIES LABELS mlworkloadlib_tests)

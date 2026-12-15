@@ -25,28 +25,21 @@ inline DispatchShape dispatchForNhwcTensor(const std::vector<int64_t> &shape) {
     return {static_cast<uint32_t>(shape.at(1)), static_cast<uint32_t>(shape.at(2)), static_cast<uint32_t>(shape.at(3))};
 }
 
+inline std::vector<uint32_t> tensorArithmeticSpirv(bool subtract) {
+    auto assembly = readSpvasmFile(ML_WORKLOAD_LIB_TENSOR_ADD_SPVASM);
+    if (subtract) {
+        replace(assembly, "%firstInput Binding 0", "%firstInput Binding 1");
+        replace(assembly, "%secondInput Binding 2", "%secondInput Binding 4");
+        replace(assembly, "%outputData Binding 3", "%outputData Binding 5");
+        replace(assembly, "OpIAdd", "OpISub");
+    }
+    return assembleSpirv(assembly);
+}
+
 inline ComputeShaderDescription makeTensorAddDescription(std::vector<int64_t> shape) {
     ComputeShaderDescription description;
-    description.module.codeKind = ModuleCodeKind::Glsl;
-    description.module.source = R"(
-#version 450
-#extension GL_ARM_tensors : require
-#extension GL_EXT_shader_explicit_arithmetic_types : require
-
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
-layout(set = 0, binding = 0) readonly uniform tensorARM<int8_t, 4> firstInput;
-layout(set = 0, binding = 2) readonly uniform tensorARM<int8_t, 4> secondInput;
-layout(set = 0, binding = 3) writeonly uniform tensorARM<int8_t, 4> outputData;
-
-void main() {
-    uint coords[4] = uint[](0, gl_GlobalInvocationID.x, gl_GlobalInvocationID.y, gl_GlobalInvocationID.z);
-    int8_t firstValue;
-    int8_t secondValue;
-    tensorReadARM(firstInput, coords, firstValue);
-    tensorReadARM(secondInput, coords, secondValue);
-    tensorWriteARM(outputData, coords, int8_t(firstValue + secondValue));
-}
-)";
+    description.module.codeKind = ModuleCodeKind::Spirv;
+    description.module.spirv = tensorArithmeticSpirv(false);
     description.entryPoint = "main";
     description.dispatch = dispatchForNhwcTensor(shape);
     auto requirements = tensorRequirements(vk::Format::eR8Sint, std::move(shape));
@@ -61,26 +54,8 @@ void main() {
 
 inline ComputeShaderDescription makeTensorSubtractDescription(std::vector<int64_t> shape) {
     ComputeShaderDescription description;
-    description.module.codeKind = ModuleCodeKind::Glsl;
-    description.module.source = R"(
-#version 450
-#extension GL_ARM_tensors : require
-#extension GL_EXT_shader_explicit_arithmetic_types : require
-
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
-layout(set = 0, binding = 1) readonly uniform tensorARM<int8_t, 4> firstInput;
-layout(set = 0, binding = 4) readonly uniform tensorARM<int8_t, 4> secondInput;
-layout(set = 0, binding = 5) writeonly uniform tensorARM<int8_t, 4> outputData;
-
-void main() {
-    uint coords[4] = uint[](0, gl_GlobalInvocationID.x, gl_GlobalInvocationID.y, gl_GlobalInvocationID.z);
-    int8_t firstValue;
-    int8_t secondValue;
-    tensorReadARM(firstInput, coords, firstValue);
-    tensorReadARM(secondInput, coords, secondValue);
-    tensorWriteARM(outputData, coords, int8_t(firstValue - secondValue));
-}
-)";
+    description.module.codeKind = ModuleCodeKind::Spirv;
+    description.module.spirv = tensorArithmeticSpirv(true);
     description.entryPoint = "main";
     description.dispatch = dispatchForNhwcTensor(shape);
     auto requirements = tensorRequirements(vk::Format::eR8Sint, std::move(shape));

@@ -16,19 +16,6 @@
 namespace mlsdk::workloadlib {
 
 /*******************************************************************************
- * Library feature queries
- *******************************************************************************/
-
-/** @brief Optional capabilities that may be compiled into the library. */
-enum class Feature {
-    GlslModules,
-    HlslModules,
-};
-
-/** @brief Returns whether an optional library capability is available. */
-bool supports(Feature feature);
-
-/*******************************************************************************
  * Common workload metadata
  *******************************************************************************/
 
@@ -71,9 +58,8 @@ enum class ModuleCodeKind {
  *
  * Either @ref spirv or @ref source is consumed according to @ref codeKind.
  * ExternalDataGraphBinary has no module code; the Session supplies its binary.
- * Source representations use SessionOptions::sourceCompiler when the Session
- * is configured. Without a callback, the corresponding built-in compiler
- * backend must be available. supports() reports built-in capabilities only.
+ * Source representations use the application-supplied compiler callback when
+ * the Session is configured.
  */
 struct ModuleImplementation {
     ModuleCodeKind codeKind = ModuleCodeKind::Missing;

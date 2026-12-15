@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+### API Changes
+
+- **Breaking API change.** Source compiler capabilities are provider-defined
+  and reported through callback status results.
+
+### Build, Packaging & Dependencies
+
+- **Breaking build change.** Source compilation is configured through an
+  application-supplied compiler callback in session options.
+
 ### Resource Binding and Execution
 
 - Added an optional source compiler callback in session options, with status-based
