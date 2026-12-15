@@ -9,10 +9,13 @@ allocation and submission around that state. The library accepts VGF data or
 standalone workload descriptions; translating ML models into those inputs is
 outside its scope.
 
-.. uml:: puml/execution-ownership.puml
+.. figure:: assets/diagrams/execution-ownership.svg
+   :name: wl-execution-ownership
    :align: center
    :alt: Two sessions retain shared compiled state while each owns separate session state. A prepared execution borrows its session and external resources and owns descriptors and intermediate resources. The optional CompiledExecution wrapper also retains the shared state.
-   :caption: Shared compiled objects and separately owned execution state.
+   :width: 430px
+
+   Sessions retain shared compiled state and borrow their public dependencies.
 
 Terms and responsibilities
 --------------------------
@@ -62,18 +65,6 @@ Design choices
   synchronously or record for their own submission. Borrowing does not remove
   external synchronization or GPU-completion obligations.
 
-.. raw:: html
-
-   <style>
-   .wy-table-responsive table.workload-architecture-table {
-       width: 100%;
-   }
-   .wy-table-responsive table.workload-architecture-table td,
-   .wy-table-responsive table.workload-architecture-table th {
-       white-space: normal;
-   }
-   </style>
-
 .. contents:: On this page
    :local:
    :depth: 2
@@ -100,10 +91,13 @@ The resulting execution flow is:
 #. Call ``prepare()`` to capture the bindings and create a ``PreparedExecution``.
 #. Run synchronously or record into an application command buffer.
 
-.. uml:: puml/execution-lifecycle.puml
+.. figure:: assets/diagrams/execution-lifecycle.svg
+   :name: wl-execution-lifecycle
    :align: center
    :alt: An application constructs a workload and creates or wraps a context, configures a session, queries and allocates public resources before binding, and prepares a snapshot. It can reuse unchanged snapshots or prepare changed bindings again. Run submits and waits; record leaves submission and completion to the application.
-   :caption: Create or wrap the context, prepare resource bindings, then choose library submission or application recording.
+   :width: 694.5px
+
+   Configure a session, prepare bindings, then run or record commands.
 
 ``Session::configure()`` builds or reuses pipelines and layouts, creates a
 Vulkan® graph pipeline session and its memory for each graph executable, and
@@ -127,10 +121,15 @@ All construction paths use an internal builder to create the same
 ``Workload`` representation. Construction does not create Vulkan®
 pipelines or allocate execution resources.
 
-.. uml:: puml/workload-construction.puml
+.. figure:: assets/diagrams/workload-construction.svg
+   :name: wl-workload-construction
    :align: center
    :alt: VGF, standalone compute, data graph, and optical flow populate a common workload builder. It finalizes public resource and placeholder indices for session configuration.
-   :caption: Alternative construction paths converge on one workload model.
+   :width: 683.5px
+
+   Alternative construction paths converge on one workload model.
+
+Configure a Session using the same runtime model after construction.
 
 VGF import and backing storage
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -495,10 +494,13 @@ zero. Its effective Vulkan® binding offset is base plus peer offset, applied
 once. That placement is separate from tensor byte strides and from the logical
 byte size of the resource.
 
-.. uml:: puml/alias-memory.puml
+.. figure:: assets/diagrams/alias-memory.svg
+   :name: wl-alias-memory
    :align: center
-   :alt: Application owns a public resource and its allocation; prepared execution owns an internal peer. Both use a finite allocation region. The public resource starts at base 256 and the peer at base plus relative offset 256, or 512. Ownership and shared-backing arrows are distinct.
-   :caption: Owning a peer object does not imply owning its external backing memory.
+   :alt: Application owns the public resource and allocation. PreparedExecution owns an alias peer. Their ranges [256,1280) and [512,1024) overlap in the same memory.
+   :width: 696px
+
+   Owning a peer object does not imply owning its external backing memory.
 
 The diagram uses illustrative requirements and offsets, not device-independent
 allocation sizes. Both effective binding offsets satisfy the illustrated
@@ -618,10 +620,13 @@ and required command entry points, but the caller establishes its recording stat
 and queue-family compatibility. An error, including a hook exception, can leave a
 partial recording; the library does not guarantee rollback.
 
-.. uml:: puml/execution-recording.puml
+.. figure:: assets/diagrams/execution-recording.svg
+   :name: wl-execution-recording
    :align: center
    :alt: Application calls record. For each executable the library emits planned barriers, binds descriptors and pipeline, updates push ranges, calls the optional Before hook, records a graph or compute dispatch, and calls After. Final image barriers precede return; the application ends and submits the commands.
-   :caption: Recording hooks surround dispatch after barriers, bindings, and push updates.
+   :width: 699px
+
+   Hooks surround dispatch recording after barriers, bindings and push updates.
 
 For each executable, recording emits its planned barriers, binds descriptor sets
 and the pipeline, updates the supplied portions of compiled push-constant ranges,

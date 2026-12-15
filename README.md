@@ -130,8 +130,8 @@ Applications can query the source backends available in the linked library with
 
 To build only the documentation without configuring or compiling Workload Library,
 use a separate CMake build directory. This requires CMake 3.31 or later,
-Ninja, Doxygen 1.9.1 or later, the locked Python tooling, PlantUML, Java,
-and Graphviz.
+Ninja, Doxygen 1.9.1 or later, and the locked Python tooling. Documentation
+uses committed SVG diagrams.
 
 Run these commands from the component root:
 

@@ -1,0 +1,18 @@
+sequenceDiagram
+ participant app as Application
+ participant factory as Workload factories
+ participant builder as Internal builder
+ alt VGF file or bytes
+  app->>factory: Workload::fromVGF(...)
+  factory->>factory: Decode VGF tables
+  factory->>builder: Resources, modules, constants<br/>Executables and bindings
+ else Standalone compute or graph
+  app->>factory: Workload::fromComputeShader<br/>(...) or Workload::fromDataGraph<br/>(...)
+  factory->>builder: Module and resource metadata<br/>One executable and its bindings
+ else Standalone optical flow
+  app->>factory: Workload::fromOpticalFlow(...)
+  factory->>builder: Role-indexed images<br/>Module-free graph executable
+ end
+ builder->>builder: Finalize indices:<br/>public resources,<br/>placeholder modules
+ builder-->>factory: Common workload representation
+ factory-->>app: Workload

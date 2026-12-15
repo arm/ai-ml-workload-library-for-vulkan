@@ -1,0 +1,28 @@
+%%{init: {"sequence":{"messageMargin":18,"boxMargin":6,"noteMargin":6},"themeCSS":"text.messageText {paint-order:stroke!important;stroke:#FFFFFF!important;stroke-width:6px!important;stroke-linejoin:round;}"}}%%
+sequenceDiagram
+ participant app as Application
+ participant lib as Workload Library
+ participant queue as Vulkan® queue
+ Note over app,queue: Construct Workload and create or wrap Context.<br/>Create Session(context, workload).<br/>Construction creates no Vulkan® pipelines.
+ app->>lib: session.configure()
+ lib->>lib: Compile or reuse pipelines,<br/>create graph-session and command state
+ lib-->>app: Configuration complete
+ app->>lib: session.createBindingSet()
+ lib-->>app: bindings
+ app->>app: Create/query public resources,<br/>allocate backing or reuse compatible objects
+ app->>lib: bindings.bindBuffer(resource, info)<br/>or bindTensor / bindImage
+ app->>lib: session.prepare(bindings)
+ lib->>lib: Snapshot bindings and create descriptors,<br/>intermediates and barrier plan
+ lib-->>app: execution
+ Note over app,queue: Same snapshot: same objects, new contents.<br/>New handles / push bytes: prepare again.
+ alt Synchronous run
+  app->>lib: execution.run()
+  lib->>lib: Record workload commands
+  lib->>queue: Submit and wait
+  queue-->>lib: Completion
+  lib-->>app: Return after completion
+ else Application command buffer
+  app->>lib: execution.record(commandBuffer)
+  lib-->>app: Commands recorded
+  app->>queue: Submit and observe completion
+ end

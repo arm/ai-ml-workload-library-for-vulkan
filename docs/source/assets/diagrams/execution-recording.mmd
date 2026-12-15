@@ -1,0 +1,26 @@
+sequenceDiagram
+ participant app as Application
+ participant prepared as PreparedExecution
+ participant vk as Vulkan® command API
+ app->>prepared: record(commandBuffer, options)
+ loop Ordered executables
+  prepared->>vk: Planned barriers, if needed
+  prepared->>vk: Bind descriptors and pipeline
+  prepared->>vk: Update supplied push ranges
+  opt Before hook supplied
+   prepared->>app: hook(Before, executable)
+   app-->>prepared: Return
+  end
+  alt Graph
+   prepared->>vk: vkCmdDispatchDataGraphARM()
+  else Compute
+   prepared->>vk: vkCmdDispatch()
+  end
+  opt After hook supplied
+   prepared->>app: hook(After, executable)
+   app-->>prepared: Return
+  end
+ end
+ prepared->>vk: Final image barriers, if needed
+ prepared-->>app: Recording complete
+ app->>vk: End and submit commands<br/>Track completion
