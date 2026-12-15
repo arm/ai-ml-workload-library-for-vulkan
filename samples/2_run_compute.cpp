@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
-#include <stdexcept>
 #include <vector>
 
 int main() {
@@ -21,12 +20,6 @@ int main() {
     using namespace mlsdk::workloadlib::samples;
 
     try {
-        // [glsl-support-check-begin]
-        if (!supports(Feature::GlslModules)) {
-            throw std::runtime_error("The sample requires GLSL module support");
-        }
-        // [glsl-support-check-end]
-
         // [standalone-compute-execution-begin]
         const std::vector<int32_t> lhs = {1, 2, 3, 4};
         const std::vector<int32_t> rhs = {10, 20, 30, 40};

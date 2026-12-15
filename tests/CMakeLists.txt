@@ -20,6 +20,8 @@ set(ML_WORKLOAD_LIB_TEST_SOURCES
     standalone_data_graph/test_standalone_data_graph_workload.cpp
     test_alias_execution.hpp
     test_alias_memory.cpp
+    test_source_compiler.cpp
+    test_source_compiler.hpp
     test_array_view.cpp
     test_context.cpp
     test_expected_results.hpp

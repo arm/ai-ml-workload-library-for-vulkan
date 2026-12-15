@@ -71,8 +71,9 @@ enum class ModuleCodeKind {
  *
  * Either @ref spirv or @ref source is consumed according to @ref codeKind.
  * ExternalDataGraphBinary has no module code; the Session supplies its binary.
- * Optional representations require the corresponding Feature to be available
- * when the Session is configured.
+ * Source representations use SessionOptions::sourceCompiler when the Session
+ * is configured. Without a callback, the corresponding built-in compiler
+ * backend must be available. supports() reports built-in capabilities only.
  */
 struct ModuleImplementation {
     ModuleCodeKind codeKind = ModuleCodeKind::Missing;

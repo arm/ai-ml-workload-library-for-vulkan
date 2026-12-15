@@ -11,6 +11,7 @@
 #include "test_expected_results.hpp"
 #include "test_pipeline_creation.hpp"
 #include "test_resource_requirements.hpp"
+#include "test_source_compiler.hpp"
 #include "test_spirv_utils.hpp"
 #include "test_vgf_utils.hpp"
 #include "test_vulkan_fixture.hpp"
@@ -721,10 +722,6 @@ TEST_F(VgfSessionExecutionTest, RunComputeShaderSegment) {
 }
 
 TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegment) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled in this build";
-    }
-
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
@@ -744,7 +741,8 @@ TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegment) {
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto compilerOutput = test::sourceCompilerSpirv();
+    Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
@@ -758,11 +756,44 @@ TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegment) {
     EXPECT_EQ(outputBuffer.read(elements), expected);
 }
 
-TEST_F(VgfSessionExecutionTest, RunHlslComputeShaderSegment) {
-    if (!supports(Feature::HlslModules)) {
-        GTEST_SKIP() << "HLSL source module support is not enabled in this build";
-    }
+TEST_F(VgfSessionExecutionTest, OneCompilerHandlesMixedSourceLanguages) {
+    const auto bytes = writeVgf([](mlsdk::vgflib::Encoder &encoder) {
+        const auto glsl = encoder.AddModule(mlsdk::vgflib::ModuleType::COMPUTE, "glsl", "main",
+                                            mlsdk::vgflib::ShaderType::GLSL, "GLSL source");
+        const auto hlsl = encoder.AddModule(mlsdk::vgflib::ModuleType::COMPUTE, "hlsl", "main",
+                                            mlsdk::vgflib::ShaderType::HLSL, "HLSL source");
+        addInt32BuffersSegment(encoder, glsl, "glsl_segment");
+        addInt32BuffersSegment(encoder, hlsl, "hlsl_segment");
+    });
+    auto workload = Workload::fromVGF(asVgfBytes(bytes));
+    auto context = wrappedContext();
+    struct CompilerState {
+        std::vector<uint32_t> words = test::sourceCompilerSpirv();
+        unsigned glslCalls = 0;
+        unsigned hlslCalls = 0;
+    } state;
+    SessionOptions options;
+    options.sourceCompiler = {
+        [](void *context, const SourceCompileRequest &request, SourceCompileOutput &output) noexcept {
+            auto &state = *static_cast<CompilerState *>(context);
+            if (request.codeKind == ModuleCodeKind::Glsl) {
+                ++state.glslCalls;
+            } else if (request.codeKind == ModuleCodeKind::Hlsl) {
+                ++state.hlslCalls;
+            } else {
+                return Status::Unsupported;
+            }
+            output.spirv = state.words;
+            return Status::Success;
+        },
+        &state};
+    Session session(context, workload, options);
+    session.configure();
+    EXPECT_EQ(state.glslCalls, 1u);
+    EXPECT_EQ(state.hlslCalls, 1u);
+}
 
+TEST_F(VgfSessionExecutionTest, RunHlslComputeShaderSegment) {
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
@@ -782,7 +813,8 @@ TEST_F(VgfSessionExecutionTest, RunHlslComputeShaderSegment) {
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto compilerOutput = test::sourceCompilerSpirv();
+    Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
@@ -1248,10 +1280,6 @@ TEST_F(VgfSessionExecutionTest, SuppliesMissingPushConstantLayout) {
 }
 
 TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegmentWithPushConstants) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled in this build";
-    }
-
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
     constexpr int32_t pushAdd = 13;
@@ -1275,7 +1303,8 @@ TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegmentWithPushConstants) {
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto compilerOutput = test::sourceCompilerSpirv("main", true);
+    Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);

@@ -60,6 +60,26 @@ bool SourceModuleCompilerRegistration(ModuleCodeKind codeKind, SourceModuleCompi
     }
 }
 
+Status compileSourceModule(const Module &module, ExecutableKind kind, SourceCompiler compiler,
+                           SourceCompileOutput &output) {
+    if (module.source.empty() || module.entryPoint.empty()) {
+        return Status::InvalidArgument;
+    }
+    if (kind != ExecutableKind::Compute || compiler.compile == nullptr) {
+        return Status::Unsupported;
+    }
+    const SourceCompileRequest request{module.codeKind,     module.source,
+                                       module.entryPoint,   module.name,
+                                       module.buildOptions, {module.includeDirs.data(), module.includeDirs.size()}};
+    SourceCompileOutput result;
+    const auto status = compiler.compile(compiler.userData, request, result);
+    if (status != Status::Success) {
+        result.spirv.clear();
+    }
+    output = std::move(result);
+    return status;
+}
+
 void compileModuleToSpirv(Module &module, ExecutableKind executableKind) {
     switch (module.codeKind) {
     case ModuleCodeKind::Spirv:

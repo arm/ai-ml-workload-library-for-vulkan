@@ -6,6 +6,7 @@
 #pragma once
 
 #include "mlworkloadlib/context.hpp"
+#include "mlworkloadlib/source_compiler.hpp"
 #include "mlworkloadlib/workload.hpp"
 
 #include <vulkan/vulkan_raii.hpp>
@@ -59,6 +60,9 @@ struct SessionOptions {
 
     /** @brief Collects shared reports for the original pipeline creations. */
     bool collectPipelineCreationFeedback = false;
+
+    /** @brief Optional compiler for source modules; inspect request.codeKind to select the language. */
+    SourceCompiler sourceCompiler;
 
     /** @brief Requires host-visible, host-coherent graph-session memory. */
     void requireHostVisibleSessionMemory() noexcept {

@@ -7,10 +7,10 @@
 
 #ifdef ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT
 
+#    include "internal/utils.hpp"
 #    include "internal/workload_builder.hpp"
 
-#    include "internal/status.hpp"
-#    include "internal/utils.hpp"
+#    include "mlworkloadlib/status.hpp"
 
 #    include "vgf-utils/memory_map.hpp"
 #    include "vgf/decoder.hpp"
