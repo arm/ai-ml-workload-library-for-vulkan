@@ -168,8 +168,9 @@ TEST(AliasLayout, RejectsIncompatibleImageTensorDescriptions) {
 
 BindingSet bindAliasResources(Session &session, const Workload &workload, const Tensor &input, const Buffer &backing) {
     auto bindings = session.createBindingSet();
-    bindings.bindTensor(workload.resource(0), {*input.tensor});
-    bindings.bindBuffer(workload.resource(1), {*backing.buffer, {*backing.memory, 0, backing.memorySize}});
+    EXPECT_EQ(bindings.bindTensor(workload.resource(0), {*input.tensor}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), {*backing.buffer, {*backing.memory, 0, backing.memorySize}}),
+              Status::Success);
     return bindings;
 }
 
@@ -281,9 +282,11 @@ TEST_P(ImplicitBarrierSession, RecordsDependencyAccordingToProducerSetting) {
     const Tensor aliasTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
     const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
     auto bindings = session.createBindingSet();
-    bindings.bindTensor(workload.resource(0), {*inputTensor.tensor});
-    bindings.bindTensor(workload.resource(1), {*aliasTensor.tensor, {*aliasTensor.memory, 0, aliasTensor.memorySize}});
-    bindings.bindTensor(workload.resource(2), {*outputTensor.tensor});
+    EXPECT_EQ(bindings.bindTensor(workload.resource(0), {*inputTensor.tensor}), Status::Success);
+    EXPECT_EQ(bindings.bindTensor(workload.resource(1),
+                                  {*aliasTensor.tensor, {*aliasTensor.memory, 0, aliasTensor.memorySize}}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindTensor(workload.resource(2), {*outputTensor.tensor}), Status::Success);
     auto execution = session.prepare(bindings);
 
     const vk::raii::CommandPool commandPool(device, {{}, queueFamilyIndex});
@@ -384,7 +387,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesAndExecutesEachPeerWithItsOwnStridesAndP
     const Buffer backing(physicalDevice, device, size, memoryTypes);
     auto bindings = bindAliasResources(session, workload, input, backing);
     for (uint32_t i = 0; i < offsets.size(); ++i) {
-        bindings.setAliasPeerOffset(resource.aliasPeer(i), offsets[i]);
+        EXPECT_EQ(bindings.setAliasPeerOffset(resource.aliasPeer(i), offsets[i]), Status::Success);
     }
     const TensorMemoryCalls calls(device);
     auto execution = session.prepare(bindings);
@@ -420,23 +423,27 @@ TEST_F(AliasMemoryExecutionTest, RejectsInvalidBackingAndCanRetryWithUpdatedBind
     auto bindings = bindAliasResources(session, workload, input, backing);
     const auto publicRequirements = backing.buffer.getMemoryRequirements();
     const TensorMemoryCalls calls(device);
-    bindings.bindBuffer(resource, {*backing.buffer, {*backing.memory, 0, publicRequirements.size - 1}});
+    EXPECT_EQ(bindings.bindBuffer(resource, {*backing.buffer, {*backing.memory, 0, publicRequirements.size - 1}}),
+              Status::Success);
     EXPECT_THAT([&] { (void)session.prepare(bindings); },
                 ::testing::ThrowsMessage<std::runtime_error>(::testing::HasSubstr("region is too small")));
     if (publicRequirements.alignment > 1) {
-        bindings.bindBuffer(resource, {*backing.buffer, {*backing.memory, 1, backing.memorySize - 1}});
+        EXPECT_EQ(bindings.bindBuffer(resource, {*backing.buffer, {*backing.memory, 1, backing.memorySize - 1}}),
+                  Status::Success);
         EXPECT_THAT([&] { (void)session.prepare(bindings); },
                     ::testing::ThrowsMessage<std::runtime_error>(::testing::HasSubstr("misaligned")));
     }
-    bindings.bindBuffer(resource, {*backing.buffer, {*backing.memory, 0, backing.memorySize}});
-    bindings.setAliasPeerOffset(peer, backing.memorySize);
+    EXPECT_EQ(bindings.bindBuffer(resource, {*backing.buffer, {*backing.memory, 0, backing.memorySize}}),
+              Status::Success);
+    EXPECT_EQ(bindings.setAliasPeerOffset(peer, backing.memorySize), Status::Success);
     EXPECT_THROW((void)session.prepare(bindings), std::runtime_error);
     EXPECT_TRUE(calls.offsets.empty());
-    bindings.setAliasPeerOffset(peer, 0);
+    EXPECT_EQ(bindings.setAliasPeerOffset(peer, 0), Status::Success);
     const auto first = session.prepare(bindings);
 
     const Buffer replacement(physicalDevice, device, backing.memorySize, requirements.memoryTypeBits);
-    bindings.bindBuffer(resource, {*replacement.buffer, {*replacement.memory, 0, replacement.memorySize}});
+    EXPECT_EQ(bindings.bindBuffer(resource, {*replacement.buffer, {*replacement.memory, 0, replacement.memorySize}}),
+              Status::Success);
     const auto second = session.prepare(bindings);
 }
 
@@ -462,7 +469,7 @@ TEST_F(AliasMemoryExecutionTest, ChecksLayoutOverridesAcrossSharedSessions) {
     EXPECT_THROW((void)first.aliasPeerMemoryRequirements(foreign), std::runtime_error);
     EXPECT_THROW(different.setTensorStrides(foreign, {1024, 256, 16, 1}), std::runtime_error);
     auto bindings = first.createBindingSet();
-    EXPECT_THROW(bindings.setAliasPeerOffset(foreign, 0), std::runtime_error);
+    EXPECT_EQ(bindings.setAliasPeerOffset(foreign, 0), Status::InvalidArgument);
 }
 
 TEST_F(AliasMemoryExecutionTest, QueriesDedicatedHintsAndRejectsIncompatiblePeersBeforeAnyBind) {

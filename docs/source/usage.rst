@@ -174,7 +174,10 @@ For example:
    binding.imageView = view;
    binding.sampler = sampler;
    binding.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 3, 0, 1};
-   bindings.bindImage(imageResource, binding);
+   const auto status = bindings.bindImage(imageResource, binding);
+   if (status != Status::Success) {
+       // Report the status and correct the binding before preparing execution.
+   }
 
 Counts must be explicit, nonzero and finite; remaining-mip/layer sentinels are
 not supported. Aspects must be compatible with the workload format and
@@ -302,7 +305,9 @@ To create and bind resources:
    for creation and the requirements' ``usage(tiling)`` query.
 
 #. Bind every required public resource with ``bindTensor()``, ``bindBuffer()``,
-   or ``bindImage()`` before preparing an execution.
+   or ``bindImage()`` before preparing an execution. Check each binding update
+   for ``Status::Success``. A rejected update leaves the previous binding intact.
+   The snippets below use ``checkBinding()`` to stop on failure, as in the samples.
 
 ``BindingSet`` cannot inspect a caller-owned Vulkan® handle's creation tiling.
 
@@ -367,11 +372,11 @@ tensor shaped ``[height, width, 4]``:
    .. code-block:: cpp
 
       auto bindings = session.createBindingSet();
-      bindings.bindImage(imageResource,
-                         {*image, {*memory, baseOffset, regionSize}, *imageView, {},
-                          vk::ImageLayout::ePreinitialized,
-                          {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
-      bindings.setAliasPeerOffset(peer, layout.offset);
+      checkBinding(bindings.bindImage(
+          imageResource,
+          {*image, {*memory, baseOffset, regionSize}, *imageView, {},
+           vk::ImageLayout::ePreinitialized, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}}));
+      checkBinding(bindings.setAliasPeerOffset(peer, layout.offset));
       // Bind other public resources here.
       auto execution = session.prepare(bindings);
       execution.run();
@@ -454,9 +459,9 @@ at offset zero, using a binding set with its required resources already bound:
    std::uint32_t value = 42;
    const auto executable = workload.executable(0);
 
-   bindings.bindPushConstants(
+   checkBinding(bindings.bindPushConstants(
        executable,
-       {reinterpret_cast<const std::byte *>(&value), sizeof(value)});
+       {reinterpret_cast<const std::byte *>(&value), sizeof(value)}));
    auto execution = session.prepare(bindings);
 
 The source bytes need not remain valid after ``bindPushConstants()`` returns.
@@ -593,7 +598,7 @@ the ``dataGraphOpticalFlow`` feature of ``VK_ARM_data_graph_optical_flow``.
     auto searchBinding = searchImage.binding();
 
     auto bindings = session.createBindingSet();
-    bindings.bindImage(input, inputBinding);
-    bindings.bindImage(search, searchBinding);
-    bindings.bindImage(flow, flowImage.binding());
+    checkBinding(bindings.bindImage(input, inputBinding));
+    checkBinding(bindings.bindImage(search, searchBinding));
+    checkBinding(bindings.bindImage(flow, flowImage.binding()));
     session.prepare(bindings).run();

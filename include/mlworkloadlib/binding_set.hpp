@@ -7,6 +7,7 @@
 
 #include "mlworkloadlib/array_view.hpp"
 #include "mlworkloadlib/binding_types.hpp"
+#include "mlworkloadlib/status.hpp"
 #include "mlworkloadlib/workload.hpp"
 
 #include <cstddef>
@@ -24,6 +25,10 @@ class Session;
  *
  * Session::prepare() snapshots the bindings. Bound Vulkan objects are borrowed
  * and must remain valid until submitted work completes.
+ *
+ * Updates return InvalidState for a moved-from binding set, OutOfRange for
+ * invalid indices, or InvalidArgument for incompatible views or binding data.
+ * Validation failures leave existing bindings unchanged.
  */
 class BindingSet {
   public:
@@ -55,10 +60,10 @@ class BindingSet {
      **************************************************************************/
 
     /** @brief Binds a tensor, replacing any binding for the same resource. */
-    void bindTensor(ResourceView resource, TensorBindingInfo bindingInfo);
+    Status bindTensor(ResourceView resource, TensorBindingInfo bindingInfo);
 
     /** @brief Binds a storage buffer, replacing any binding for the same resource. */
-    void bindBuffer(ResourceView resource, BufferBindingInfo bindingInfo);
+    Status bindBuffer(ResourceView resource, BufferBindingInfo bindingInfo);
 
     /**
      * @brief Binds an image, replacing any binding for the same resource.
@@ -66,17 +71,17 @@ class BindingSet {
      * The range in ImageBindingInfo selects the bound view's subresources;
      * compatible ranges may differ between bindings within one session.
      */
-    void bindImage(ResourceView resource, ImageBindingInfo bindingInfo);
+    Status bindImage(ResourceView resource, ImageBindingInfo bindingInfo);
 
     /** @brief Sets frame parameters for subsequent preparations of this optical-flow executable. */
-    void setOpticalFlowDispatchInfo(ExecutableView executable, OpticalFlowDispatchInfo info);
+    Status setOpticalFlowDispatchInfo(ExecutableView executable, OpticalFlowDispatchInfo info);
 
     /**
      * @brief Places a runtime-created alias peer relative to its group's BoundMemoryInfo::offset.
      *
      * Defaults to zero. Supply the caller-resolved subresource offset when needed.
      */
-    void setAliasPeerOffset(AliasPeerView peer, vk::DeviceSize byteOffset);
+    Status setAliasPeerOffset(AliasPeerView peer, vk::DeviceSize byteOffset);
 
     /**
      * @brief Copies push-constant update bytes for an executable, replacing its previous payload.
@@ -97,7 +102,7 @@ class BindingSet {
      * The bytes are copied and prepare() snapshots them. Other executables and
      * previously prepared executions are unchanged.
      */
-    void bindPushConstants(ExecutableView executable, ArrayView<const std::byte> data);
+    Status bindPushConstants(ExecutableView executable, ArrayView<const std::byte> data);
 
     /**
      * @brief Returns a copy of an executable's bound payload, or an empty vector.
@@ -124,7 +129,10 @@ class BindingSet {
 
     // Private helpers
     const Session &session() const noexcept;
-    void validateExecutable(ExecutableView executable) const;
+    Status validateViewOwner(const Workload *owner) const;
+    Status validateResourceIndex(const Workload *owner, uint32_t index) const;
+    Status validateBindingResource(ResourceView resource, ResourceKind expectedKind) const;
+    Status validateExecutable(ExecutableView executable) const;
 
     // Stored state
     std::unique_ptr<Impl> impl_;
