@@ -181,12 +181,13 @@ The library passes that metadata to graph pipeline creation; it does not perform
 model weight compression as part of workload construction.
 
 Both paths accept the same ``ModuleImplementation`` representation. SPIR-V™ code
-is consumed directly during configuration. GLSL and HLSL source is compiled to
-SPIR-V™ by optional backends, using supplied build options and include paths;
-source compilation supports compute executables only. These build capabilities
-are distinct from the Vulkan® capabilities of the selected device. ``supports()`` reports
-available source backends, not a complete device-capability preflight. Leaving a
-module implementation unspecified defers supplying code to the session.
+is consumed directly during configuration. Source modules are compiled through
+``SessionOptions::sourceCompiler`` when a callback is supplied. Without a callback,
+the corresponding built-in compiler backend must be available. Compilation uses
+the supplied build options and include paths and supports compute executables
+only. ``supports()`` reports built-in compiler capabilities; it does not describe
+the supplied callback or perform a device-capability preflight. Leaving a module
+implementation unspecified defers supplying code to the session.
 
 ``Workload::fromOpticalFlow()`` builds a module-free, single-node data graph.
 Its public images are identified by roles for the template, search, output flow,

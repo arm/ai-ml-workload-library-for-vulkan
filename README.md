@@ -123,8 +123,19 @@ location. For direct CMake configuration, use
 `ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT` with `GLSLANG_PATH`, or
 `ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT` with `DXC_PATH`.
 
-Applications can query the source backends available in the linked library with
-`mlsdk::workloadlib::supports(...)`.
+Applications can supply a compiler through `SessionOptions::sourceCompiler`
+using `<mlworkloadlib/source_compiler.hpp>`. The callback receives borrowed source,
+language (`codeKind`), entry point, name, build options and include directories,
+and returns `Status` with owned SPIR-V™ words and optional diagnostics. It runs
+synchronously during session configuration. One callback can dispatch requests
+to GLSL and HLSL compilers within the same session, returning `Unsupported` for
+languages it cannot handle.
+
+Keep the callback and its context alive while sessions can compile, and
+synchronize context shared between sessions. Callbacks must not propagate
+exceptions. Failed compilation diagnostics are included in the configuration
+exception; successful diagnostics are reserved for future logging. Sessions
+reusing compiled pipelines do not invoke the compiler again.
 
 ## Documentation
 

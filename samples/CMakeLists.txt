@@ -11,25 +11,12 @@ endfunction()
 
 mlworkloadlib_add_sample(mlworkloadlib_inspect_workload_metadata_sample 1_inspect_workload_metadata.cpp)
 
-if(ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT)
-    mlworkloadlib_add_sample(mlworkloadlib_glsl_compute_sample 2_run_glsl_compute.cpp
-        mlworkloadlib_glsl_glslang
-    )
-
-    if(ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT)
-        mlworkloadlib_add_sample(mlworkloadlib_run_vgf_with_placeholder_module_sample
-            3_run_vgf_with_placeholder_module.cpp
-            mlworkloadlib_glsl_glslang
-            VGF::vgf
-        )
-    endif()
-
-    mlworkloadlib_add_sample(mlworkloadlib_record_glsl_compute_with_wrapped_context_sample
-        4_record_glsl_compute_with_wrapped_context.cpp
-        mlworkloadlib_glsl_glslang
-    )
-else()
-    message(STATUS "Skipping GLSL execution samples because ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT is disabled")
+mlworkloadlib_add_sample(mlworkloadlib_compute_sample 2_run_compute.cpp)
+if(ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT)
+    mlworkloadlib_add_sample(mlworkloadlib_run_vgf_with_placeholder_module_sample
+        3_run_vgf_with_placeholder_module.cpp VGF::vgf)
 endif()
+mlworkloadlib_add_sample(mlworkloadlib_record_compute_with_wrapped_context_sample
+    4_record_compute_with_wrapped_context.cpp)
 
 mlworkloadlib_add_sample(mlworkloadlib_create_standalone_data_graph_sample 5_create_standalone_data_graph.cpp)

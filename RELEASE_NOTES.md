@@ -2,6 +2,15 @@
 
 ---
 
+## Unreleased
+
+### Resource Binding and Execution
+
+- Added an optional source compiler callback in session options, with status-based
+  results and diagnostics. The callback receives the module language and can
+  compile both GLSL and HLSL source within one session.
+- Made execution samples self-contained with embedded SPIR-V™ shader code.
+
 ## Version 0.12.0 – *Experimental MXFP & Executable Runtime Controls*
 
 ### Resource Binding and Execution

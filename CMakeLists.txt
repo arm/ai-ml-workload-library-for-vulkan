@@ -104,11 +104,11 @@ set(ML_WORKLOAD_LIB_SOURCES
     src/internal/optical_flow.cpp
     src/internal/runtime_resource.cpp
     src/internal/session_tiling.cpp
-    src/internal/status.cpp
     src/internal/utils.cpp
     src/internal/workload_builder.cpp
     src/prepared_execution.cpp
     src/session.cpp
+    src/status.cpp
     src/workload.cpp
     src/workload_formats/standalone/compute.cpp
     src/workload_formats/standalone/data_graph.cpp
@@ -296,6 +296,8 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/compiled_execution.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/context.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/prepared_execution.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/source_compiler.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/status.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/session.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/workload.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/workload_types.hpp

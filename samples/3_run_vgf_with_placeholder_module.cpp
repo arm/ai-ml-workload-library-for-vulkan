@@ -132,8 +132,8 @@ int main() {
 
         // [placeholder-module-binding-begin]
         ModuleImplementation implementation;
-        implementation.codeKind = ModuleCodeKind::Glsl;
-        implementation.source = addBuffersGlsl;
+        implementation.codeKind = ModuleCodeKind::Spirv;
+        implementation.spirv.assign(addBuffersSpirv.begin(), addBuffersSpirv.end());
         session.bindModule(workload.placeholderModule(0), std::move(implementation));
         session.configure();
         // [placeholder-module-binding-end]

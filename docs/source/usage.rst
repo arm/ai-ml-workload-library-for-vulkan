@@ -44,10 +44,13 @@ pass a ``CompiledExecution`` to each session. Follow the tiling, stride, and
 serialization requirements in :ref:`wl-architecture-compilation`.
 
 The following excerpt from the standalone compute sample shows the common flow
-with a runtime-owned context and buffers. The sample defines the GLSL workload
-description and mapped-memory helpers earlier in the source file.
+with a runtime-owned context and buffers. Execution samples 2–4 use an embedded
+SPIR-V™ module and run without arguments. The shared workload description and
+shader words are in ``samples/sample_utils.hpp`` and
+``samples/add_buffers_spirv.hpp``. Shader source and regeneration instructions
+are provided in ``samples/shaders/add_buffers.comp`` and ``samples/README.md``.
 
-.. literalinclude:: ../sources/samples/2_run_glsl_compute.cpp
+.. literalinclude:: ../sources/samples/2_run_compute.cpp
    :language: cpp
    :start-after: // [standalone-compute-execution-begin]
    :end-before: // [standalone-compute-execution-end]
@@ -56,7 +59,7 @@ description and mapped-memory helpers earlier in the source file.
 An application can instead retain ownership of its Vulkan® objects and wrap
 them in a library context:
 
-.. literalinclude:: ../sources/samples/4_record_glsl_compute_with_wrapped_context.cpp
+.. literalinclude:: ../sources/samples/4_record_compute_with_wrapped_context.cpp
    :language: cpp
    :start-after: // [wrapped-context-begin]
    :end-before: // [wrapped-context-end]
@@ -94,18 +97,14 @@ the Session can bind a module or binary later:
    :end-before: // [data-graph-description-end]
    :dedent: 8
 
-Modules can contain SPIR-V™, or GLSL and HLSL source when the matching optional
-backend is available. GLSL and HLSL modules are supported for compute
-executables. Check an optional backend with ``supports(Feature::GlslModules)``
-or ``supports(Feature::HlslModules)``.
+Modules can contain SPIR-V™, GLSL or HLSL source. Supply a compiler through
+``SessionOptions::sourceCompiler`` to compile source modules for compute
+executables. The callback receives ``SourceCompileRequest::codeKind`` and can
+handle both languages within one session. Return ``Status::Unsupported`` for
+languages the compiler cannot handle. The callback must return valid SPIR-V™
+when reporting success.
 
-.. literalinclude:: ../sources/samples/2_run_glsl_compute.cpp
-   :language: cpp
-   :start-after: // [glsl-support-check-begin]
-   :end-before: // [glsl-support-check-end]
-   :dedent: 8
-
-A workload can also contain placeholder modules. Sample 3 binds a GLSL
+A workload can also contain placeholder modules. Sample 3 binds a SPIR-V™
 implementation before configuring its session:
 
 .. literalinclude:: ../sources/samples/3_run_vgf_with_placeholder_module.cpp
@@ -204,7 +203,7 @@ point. Omitting it preserves the workload's entry point; an explicit empty name
 is rejected. This applies to executable and placeholder module bindings, and
 selects the entry point for source compilation as well as pipeline creation.
 GLSL source retains its required ``main`` function, which is exported under
-the selected name in SPIR-V™. HLSL source defines the selected function name.
+the selected name in SPIR-V™ by the supplied compiler. HLSL source defines the selected function name.
 Workload module views continue to describe the original imported module.
 When constructing a standalone workload, a supplied
 ``ModuleImplementation::entryPoint`` also takes precedence over the enclosing
@@ -483,7 +482,7 @@ with surrounding work, and keeps the prepared execution and its resources alive
 through completion. See :ref:`wl-architecture-submission` for synchronization
 and reuse requirements.
 
-.. literalinclude:: ../sources/samples/4_record_glsl_compute_with_wrapped_context.cpp
+.. literalinclude:: ../sources/samples/4_record_compute_with_wrapped_context.cpp
    :language: cpp
    :start-after: // [recorded-execution-begin]
    :end-before: // [recorded-execution-end]

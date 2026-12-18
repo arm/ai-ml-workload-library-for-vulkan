@@ -607,7 +607,21 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
     if (executable.moduleIndex) {
         compiledModule =
             moduleForExecutable(workload, moduleImplementations, executableModuleImplementations, executableIndex);
-        detail::compileModuleToSpirv(compiledModule, executable.type);
+        const bool isSource =
+            compiledModule.codeKind == ModuleCodeKind::Glsl || compiledModule.codeKind == ModuleCodeKind::Hlsl;
+        if (isSource && options.sourceCompiler.compile != nullptr) {
+            SourceCompileOutput output;
+            const auto status =
+                detail::compileSourceModule(compiledModule, executable.type, options.sourceCompiler, output);
+            if (status != Status::Success) {
+                throw std::runtime_error(std::string("Source module '") + compiledModule.name +
+                                         "': " + std::string(statusMessage(status)) +
+                                         (output.diagnostics.empty() ? "" : ": " + output.diagnostics));
+            }
+            compiledModule.code = std::move(output.spirv);
+        } else {
+            detail::compileModuleToSpirv(compiledModule, executable.type);
+        }
         compiledExecutable.shaderModule = createShaderModule(compiledModule, contextView);
     }
 

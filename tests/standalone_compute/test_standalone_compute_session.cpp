@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "test_expected_results.hpp"
+#include "test_source_compiler.hpp"
 #include "test_standalone_compute_utils.hpp"
 #include "test_vulkan_fixture.hpp"
 #include "test_vulkan_resources.hpp"
@@ -206,16 +207,12 @@ TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsRep
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntryPoint) {
-    bool testedSourceModule = false;
     for (const auto feature : {Feature::GlslModules, Feature::HlslModules}) {
-        if (!supports(feature)) {
-            continue;
-        }
-        testedSourceModule = true;
         SCOPED_TRACE(feature == Feature::GlslModules ? "GLSL" : "HLSL");
         auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
         auto context = wrappedContext();
-        Session session(context, workload);
+        auto compilerOutput = test::sourceCompilerSpirv("replacement");
+        Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
         auto implementation = feature == Feature::GlslModules ? makeGlslAddInt32BuffersDescription().module
                                                               : makeHlslAddInt32BuffersDescription().module;
         if (feature == Feature::HlslModules) {
@@ -241,9 +238,6 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntr
         session.prepare(bindings).run();
         EXPECT_EQ(output.read(elements), std::vector<int32_t>(elements, 13));
     }
-    if (!testedSourceModule) {
-        GTEST_SKIP() << "GLSL and HLSL source module support are disabled";
-    }
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, WrapUsesCallerOwnedVulkanObjects) {
@@ -257,52 +251,33 @@ TEST_F(StandaloneComputeSessionExecutionTest, WrapUsesCallerOwnedVulkanObjects) 
     EXPECT_EQ(contextView.queueFamilyIndex, queueFamilyIndex);
 }
 
-TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWorkload) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled in this build";
-    }
-
-    constexpr size_t elements = 10;
-    constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
-
-    auto workload = Workload::fromComputeShader(makeGlslAddInt32BuffersDescription());
+TEST_F(StandaloneComputeSessionExecutionTest, HlslCallbackFailureIncludesDiagnostics) {
+    auto workload = Workload::fromComputeShader(makeHlslAddInt32BuffersDescription());
     auto context = wrappedContext();
-
-    const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
-    const Buffer secondInputBuffer(physicalDevice, device, bufferSize);
-    const Buffer outputBuffer(physicalDevice, device, bufferSize);
-
-    const std::vector<int32_t> firstInput = {1, -2, 3, -4, 5, -6, 7, -8, 9, -10};
-    const std::vector<int32_t> secondInput = {10, -9, 8, -7, 6, -5, 4, -3, 2, -1};
-    const auto expected = addVectors(firstInput, secondInput);
-
-    firstInputBuffer.write(firstInput);
-    secondInputBuffer.write(secondInput);
-    outputBuffer.write(std::vector<int32_t>(elements, 0));
-
-    Session session(context, workload);
-    session.configure();
-    auto bindings = session.createBindingSet();
-    ASSERT_EQ(workload.resourceCount(), 3);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
-
-    auto execution = session.prepare(bindings);
-    execution.run();
-
-    EXPECT_EQ(outputBuffer.read(elements), expected);
+    SessionOptions options;
+    options.sourceCompiler.compile = [](void *, const SourceCompileRequest &, SourceCompileOutput &output) noexcept {
+        output.diagnostics = "specific compiler failure";
+        return Status::CompilationFailed;
+    };
+    Session session(context, workload, options);
+    try {
+        session.configure();
+        FAIL() << "Expected compilation failure";
+    } catch (const std::runtime_error &error) {
+        EXPECT_NE(std::string_view(error.what()).find("specific compiler failure"), std::string_view::npos);
+    }
 }
 
-TEST_F(StandaloneComputeSessionExecutionTest, RunHlslComputeShaderWorkload) {
-    if (!supports(Feature::HlslModules)) {
-        GTEST_SKIP() << "HLSL source module support is not enabled in this build";
-    }
+class SourceComputeSessionExecutionTest : public StandaloneComputeSessionExecutionTest,
+                                          public testing::WithParamInterface<ModuleCodeKind> {};
 
+TEST_P(SourceComputeSessionExecutionTest, RunsCompilerOutput) {
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeHlslAddInt32BuffersDescription());
+    auto description = GetParam() == ModuleCodeKind::Glsl ? makeGlslAddInt32BuffersDescription()
+                                                          : makeHlslAddInt32BuffersDescription();
+    auto workload = Workload::fromComputeShader(std::move(description));
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -317,8 +292,24 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunHlslComputeShaderWorkload) {
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    struct State {
+        ModuleCodeKind kind;
+        std::vector<uint32_t> spirv;
+        unsigned calls = 0;
+    } state{GetParam(), assembleAddInt32BuffersSpirv()};
+    SessionOptions options;
+    options.sourceCompiler = {
+        [](void *context, const SourceCompileRequest &request, SourceCompileOutput &output) noexcept {
+            auto &state = *static_cast<State *>(context);
+            ++state.calls;
+            EXPECT_EQ(request.codeKind, state.kind);
+            output.spirv = state.spirv;
+            return Status::Success;
+        },
+        &state};
+    Session session(context, workload, options);
     session.configure();
+    EXPECT_EQ(state.calls, 1u);
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
     bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
@@ -329,6 +320,26 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunHlslComputeShaderWorkload) {
     execution.run();
 
     EXPECT_EQ(outputBuffer.read(elements), expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(SourceLanguages, SourceComputeSessionExecutionTest,
+                         testing::Values(ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl));
+
+TEST_F(StandaloneComputeSessionExecutionTest, GlslCallbackFailureIncludesDiagnostics) {
+    auto workload = Workload::fromComputeShader(makeGlslAddInt32BuffersDescription());
+    auto context = wrappedContext();
+    SessionOptions options;
+    options.sourceCompiler.compile = [](void *, const SourceCompileRequest &, SourceCompileOutput &output) noexcept {
+        output.diagnostics = "specific compiler failure";
+        return Status::CompilationFailed;
+    };
+    Session session(context, workload, options);
+    try {
+        session.configure();
+        FAIL() << "Expected compilation failure";
+    } catch (const std::runtime_error &error) {
+        EXPECT_NE(std::string_view(error.what()).find("specific compiler failure"), std::string_view::npos);
+    }
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRuntimeCreatedBuffers) {
@@ -396,10 +407,6 @@ TEST_F(StandaloneComputeSessionExecutionTest, MovesRuntimeOwnedBufferAndImageAll
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWithPushAndSpecializationConstants) {
-    if (!supports(Feature::GlslModules)) {
-        GTEST_SKIP() << "GLSL source module support is not enabled in this build";
-    }
-
     for (const std::string_view mode : {"original", "override", "empty"}) {
         SCOPED_TRACE(mode);
         constexpr size_t elements = 10;
@@ -429,7 +436,8 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWithPushAndSpe
         secondInputBuffer.write(secondInput);
         outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-        Session session(context, workload);
+        auto compilerOutput = test::sourceCompilerSpirv("main", true, true, buildOptionAdd + includeAdd);
+        Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
         if (mode != "original") {
             SpecializationInfo specialization;
             if (mode == "override") {

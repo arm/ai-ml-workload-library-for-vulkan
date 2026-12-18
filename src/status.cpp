@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "status.hpp"
+#include "mlworkloadlib/status.hpp"
 
 namespace mlsdk::workloadlib {
 

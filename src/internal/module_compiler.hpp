@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "mlworkloadlib/source_compiler.hpp"
 #include "mlworkloadlib/workload.hpp"
 
 #include <cstdint>
@@ -22,6 +23,10 @@ bool SourceModuleCompilerRegistration(ModuleCodeKind codeKind, SourceModuleCompi
 bool supportsGlslModules();
 bool supportsHlslModules();
 std::vector<std::string> moduleIncludeDirectoryStrings(const Module &module);
+
+Status compileSourceModule(const Module &module, ExecutableKind kind, SourceCompiler compiler,
+                           SourceCompileOutput &output);
+
 void compileModuleToSpirv(Module &module, ExecutableKind executableKind);
 
 } // namespace mlsdk::workloadlib::detail
