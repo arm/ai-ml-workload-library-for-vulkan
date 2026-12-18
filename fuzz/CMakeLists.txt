@@ -39,6 +39,8 @@ target_compile_options(mlworkloadlib_fuzzer PRIVATE
     ${ML_SDK_ML_WORKLOAD_LIB_COMPILE_OPTIONS}
     -fsanitize=fuzzer,address,undefined
     -fno-sanitize-recover=undefined
+    # The harness calls virtual methods on VGF objects built without RTTI.
+    -fno-sanitize=vptr
     -fno-omit-frame-pointer
     -fno-sanitize=leak
 )
