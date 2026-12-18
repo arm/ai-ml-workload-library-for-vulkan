@@ -217,7 +217,10 @@ uint32_t addDecodedResource(WorkloadBuilder &builder, const vgflib::ModelResourc
     if (kind == ResourceKind::Tensor && role != Resource::Role::Constant && shape.empty()) {
         shape.push_back(1);
     }
-    const auto elementCount = detail::elementCount(shape);
+    vk::DeviceSize elementCount = 0;
+    if (detail::elementCount(shape, elementCount) != Status::Success) {
+        throw std::runtime_error("VGF resource element count overflow");
+    }
     const auto aliasGroupId = decoder.getAliasGroupId(resourceIndex);
     const bool requiresBoundMemoryInfo = aliasGroupId.has_value();
 

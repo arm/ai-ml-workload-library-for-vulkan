@@ -50,8 +50,12 @@ inline std::vector<int64_t> validateScaledConstant(const Constant &constant, con
 
     constexpr auto scaleFormat = vk::Format::eR8UfloatFpencodingFloat8Unsignede8M0ARM;
     const auto valueBlockExtent = vk::blockExtent(resource.format)[0];
-    const auto valueElements = elementCount(resource.shape);
-    const auto scaleElements = elementCount(metadata.scaleShape);
+    vk::DeviceSize valueElements = 0;
+    vk::DeviceSize scaleElements = 0;
+    if (elementCount(resource.shape, valueElements) != Status::Success ||
+        elementCount(metadata.scaleShape, scaleElements) != Status::Success) {
+        throw std::runtime_error("Scaled graph constant element count overflow");
+    }
     if (resource.shape.empty() || valueElements == 0 || valueElements % blockSize != 0 ||
         valueElements / blockSize != scaleElements || (valueBlockExtent != 1 && valueBlockExtent != blockSize)) {
         throw std::runtime_error("Scaled graph constant has invalid value dimensions");

@@ -36,7 +36,9 @@ Resource makeStridedBufferResource(std::vector<int64_t> shape, std::vector<int64
 TEST(InternalUtils, RejectsElementCountOverflow) {
     const std::vector<int64_t> shape = {std::numeric_limits<int64_t>::max(), 3};
 
-    EXPECT_THROW((void)elementCount(shape), std::runtime_error);
+    vk::DeviceSize count = 17;
+    EXPECT_EQ(elementCount(shape, count), Status::InvalidArgument);
+    EXPECT_EQ(count, 17u);
 }
 
 TEST(InternalUtils, ModuleImplementationSelectsEntryPoint) {
@@ -53,33 +55,36 @@ TEST(InternalUtils, ModuleImplementationSelectsEntryPoint) {
 TEST(InternalUtils, ComputesStridedResourceByteSizeWithCheckedArithmetic) {
     const auto resource = makeStridedBufferResource({4}, {static_cast<int64_t>(sizeof(int32_t))});
 
-    EXPECT_EQ(
-        storageBufferByteSize(bufferMetadata(resource).byteSize, resource.format, resource.shape, resource.stride),
-        4 * sizeof(int32_t));
+    vk::DeviceSize size = 0;
+    EXPECT_EQ(storageBufferByteSize(0, resource.format, resource.shape, resource.stride, 0, size), Status::Success);
+    EXPECT_EQ(size, 4 * sizeof(int32_t));
 }
 
 TEST(InternalUtils, RejectsInvalidStridedResourceShape) {
     const auto resource = makeStridedBufferResource({0}, {static_cast<int64_t>(sizeof(int32_t))});
 
-    EXPECT_THROW((void)storageBufferByteSize(bufferMetadata(resource).byteSize, resource.format, resource.shape,
-                                             resource.stride),
-                 std::runtime_error);
+    vk::DeviceSize size = 17;
+    EXPECT_EQ(storageBufferByteSize(0, resource.format, resource.shape, resource.stride, 0, size),
+              Status::InvalidArgument);
+    EXPECT_EQ(size, 17u);
 }
 
 TEST(InternalUtils, RejectsNegativeResourceStride) {
     const auto resource = makeStridedBufferResource({4}, {-1});
 
-    EXPECT_THROW((void)storageBufferByteSize(bufferMetadata(resource).byteSize, resource.format, resource.shape,
-                                             resource.stride),
-                 std::runtime_error);
+    vk::DeviceSize size = 17;
+    EXPECT_EQ(storageBufferByteSize(0, resource.format, resource.shape, resource.stride, 0, size),
+              Status::InvalidArgument);
+    EXPECT_EQ(size, 17u);
 }
 
 TEST(InternalUtils, RejectsResourceByteSizeOverflow) {
     const auto resource = makeStridedBufferResource({std::numeric_limits<int64_t>::max()}, {3});
 
-    EXPECT_THROW((void)storageBufferByteSize(bufferMetadata(resource).byteSize, resource.format, resource.shape,
-                                             resource.stride),
-                 std::runtime_error);
+    vk::DeviceSize size = 17;
+    EXPECT_EQ(storageBufferByteSize(0, resource.format, resource.shape, resource.stride, 0, size),
+              Status::InvalidArgument);
+    EXPECT_EQ(size, 17u);
 }
 
 TEST(InternalUtils, SplitsDescriptorBindingsWithinDeviceLimit) {

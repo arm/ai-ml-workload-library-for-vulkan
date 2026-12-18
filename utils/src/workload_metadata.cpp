@@ -7,6 +7,7 @@
 
 #include "internal/utils.hpp"
 
+#include <stdexcept>
 #include <utility>
 
 namespace mlsdk::workloadlib::utils {
@@ -49,7 +50,9 @@ ResourceRequirements tensorRequirements(vk::Format format, std::vector<int64_t> 
     requirements.kind = ResourceKind::Tensor;
     requirements.descriptorType = vk::DescriptorType::eTensorARM;
     requirements.format = format;
-    requirements.elementCount = detail::elementCount(shape);
+    if (detail::elementCount(shape, requirements.elementCount) != Status::Success) {
+        throw std::runtime_error("Workload element count overflow");
+    }
     requirements.tensor.shape = std::move(shape);
     requirements.tensor.usage = vk::TensorUsageFlagBitsARM::eDataGraph;
     return requirements;

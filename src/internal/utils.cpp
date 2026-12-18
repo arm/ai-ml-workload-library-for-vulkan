@@ -21,18 +21,20 @@
 namespace mlsdk::workloadlib::detail {
 namespace {
 
-vk::DeviceSize checkedDeviceSizeAdd(vk::DeviceSize lhs, vk::DeviceSize rhs, std::string_view description) {
+Status checkedDeviceSizeAdd(vk::DeviceSize lhs, vk::DeviceSize rhs, vk::DeviceSize &output) noexcept {
     if (rhs > std::numeric_limits<vk::DeviceSize>::max() - lhs) {
-        throw std::runtime_error(std::string(description) + " overflow");
+        return Status::InvalidArgument;
     }
-    return lhs + rhs;
+    output = lhs + rhs;
+    return Status::Success;
 }
 
-vk::DeviceSize checkedDeviceSizeMultiply(vk::DeviceSize lhs, vk::DeviceSize rhs, std::string_view description) {
+Status checkedDeviceSizeMultiply(vk::DeviceSize lhs, vk::DeviceSize rhs, vk::DeviceSize &output) noexcept {
     if (lhs != 0 && rhs > std::numeric_limits<vk::DeviceSize>::max() / lhs) {
-        throw std::runtime_error(std::string(description) + " overflow");
+        return Status::InvalidArgument;
     }
-    return lhs * rhs;
+    output = lhs * rhs;
+    return Status::Success;
 }
 
 } // namespace
@@ -69,72 +71,96 @@ std::string_view resourceKindName(ResourceKind kind) noexcept {
     return "unknown";
 }
 
-vk::DeviceSize elementCount(const std::vector<int64_t> &shape) {
+Status elementCount(const std::vector<int64_t> &shape, vk::DeviceSize &output) noexcept {
     if (shape.empty()) {
-        return 0;
+        output = 0;
+        return Status::Success;
     }
 
     vk::DeviceSize count = 1;
     for (const auto dimension : shape) {
         if (dimension <= 0) {
-            return 0;
+            output = 0;
+            return Status::Success;
         }
-        count = checkedDeviceSizeMultiply(count, static_cast<vk::DeviceSize>(dimension), "Workload element count");
+        if (const auto status = checkedDeviceSizeMultiply(count, static_cast<vk::DeviceSize>(dimension), count);
+            status != Status::Success) {
+            return status;
+        }
     }
-    return count;
+    output = count;
+    return Status::Success;
 }
 
 bool isKnownFormat(vk::Format format) { return vk::componentCount(format) != 0; }
 
-vk::DeviceSize byteSizeFromShapeAndStride(const std::vector<int64_t> &shape, const std::vector<int64_t> &stride,
-                                          vk::DeviceSize elementSize, std::string_view description) {
+Status byteSizeFromShapeAndStride(const std::vector<int64_t> &shape, const std::vector<int64_t> &stride,
+                                  vk::DeviceSize elementSize, vk::DeviceSize &output) noexcept {
     if (stride.empty()) {
-        return checkedDeviceSizeMultiply(elementCount(shape), elementSize, description);
+        vk::DeviceSize count = 0;
+        if (const auto status = elementCount(shape, count); status != Status::Success) {
+            return status;
+        }
+        return checkedDeviceSizeMultiply(count, elementSize, output);
     }
     if (stride.size() != shape.size()) {
-        throw std::runtime_error(std::string(description) + " stride rank must match shape rank");
+        return Status::InvalidArgument;
     }
 
     vk::DeviceSize size = elementSize;
     for (std::size_t i = 0; i < shape.size(); ++i) {
-        if (shape[i] <= 0) {
-            throw std::runtime_error(std::string(description) + " shape dimensions must be positive");
+        if (shape[i] <= 0 || stride[i] < 0) {
+            return Status::InvalidArgument;
         }
-        if (stride[i] < 0) {
-            throw std::runtime_error(std::string(description) + " strides must not be negative");
+        vk::DeviceSize dimensionSpan = 0;
+        if (const auto status = checkedDeviceSizeMultiply(static_cast<vk::DeviceSize>(shape[i] - 1),
+                                                          static_cast<vk::DeviceSize>(stride[i]), dimensionSpan);
+            status != Status::Success) {
+            return status;
         }
-        const auto dimensionSpan = checkedDeviceSizeMultiply(static_cast<vk::DeviceSize>(shape[i] - 1),
-                                                             static_cast<vk::DeviceSize>(stride[i]), description);
-        size = checkedDeviceSizeAdd(size, dimensionSpan, description);
+        if (const auto status = checkedDeviceSizeAdd(size, dimensionSpan, size); status != Status::Success) {
+            return status;
+        }
     }
-    return size;
+    output = size;
+    return Status::Success;
 }
 
-vk::DeviceSize storageBufferByteSize(vk::DeviceSize explicitByteSize, vk::Format format,
-                                     const std::vector<int64_t> &shape, const std::vector<int64_t> &stride,
-                                     vk::DeviceSize fallbackElementCount) {
+Status storageBufferByteSize(vk::DeviceSize explicitByteSize, vk::Format format, const std::vector<int64_t> &shape,
+                             const std::vector<int64_t> &stride, vk::DeviceSize fallbackElementCount,
+                             vk::DeviceSize &output) noexcept {
     if (explicitByteSize != 0) {
-        return explicitByteSize;
+        output = explicitByteSize;
+        return Status::Success;
     }
     if (!stride.empty() && stride.size() != shape.size()) {
-        throw std::runtime_error("Storage buffer stride rank must match shape rank");
+        return Status::InvalidArgument;
     }
 
-    const auto formatSize = formatByteSize(format);
+    vk::DeviceSize formatSize = 0;
+    if (const auto status = formatByteSize(format, formatSize); status != Status::Success) {
+        return status;
+    }
 
     // Match Scenario Runner's element sizes for VGF buffers.
     vk::DeviceSize elementSize = 1;
     while (elementSize < formatSize) {
-        elementSize = checkedDeviceSizeMultiply(elementSize, 2, "Storage buffer element size");
+        if (const auto status = checkedDeviceSizeMultiply(elementSize, 2, elementSize); status != Status::Success) {
+            return status;
+        }
     }
 
-    const auto size = shape.empty()
-                          ? checkedDeviceSizeMultiply(fallbackElementCount, elementSize, "Storage buffer byte size")
-                          : byteSizeFromShapeAndStride(shape, stride, elementSize, "Storage buffer byte size");
-    if (size == 0) {
-        throw std::runtime_error("Storage buffer byte size must not be zero");
+    vk::DeviceSize size = 0;
+    const auto status = shape.empty() ? checkedDeviceSizeMultiply(fallbackElementCount, elementSize, size)
+                                      : byteSizeFromShapeAndStride(shape, stride, elementSize, size);
+    if (status != Status::Success) {
+        return status;
     }
-    return size;
+    if (size == 0) {
+        return Status::InvalidArgument;
+    }
+    output = size;
+    return Status::Success;
 }
 
 bool hasKnownFormatByteSize(vk::Format format) {
@@ -142,34 +168,43 @@ bool hasKnownFormatByteSize(vk::Format format) {
            vk::blockExtent(format) == std::array<uint8_t, 3>{1, 1, 1};
 }
 
-vk::DeviceSize formatByteSize(vk::Format format) {
+Status formatByteSize(vk::Format format, vk::DeviceSize &output) noexcept {
     if (!hasKnownFormatByteSize(format)) {
-        throw std::runtime_error(
-            "Format byte size requires a known, uncompressed, single-plane format with one texel per block");
+        return Status::Unsupported;
     }
-    return vk::blockSize(format);
+    output = vk::blockSize(format);
+    return Status::Success;
 }
 
 vk::DeviceSize resourceByteSize(const Resource &resource) {
+    vk::DeviceSize size = 0;
     if (const auto *buffer = std::get_if<Resource::BufferMetadata>(&resource.metadata)) {
-        return storageBufferByteSize(buffer->byteSize, resource.format, resource.shape, resource.stride,
-                                     resource.elementCount);
+        if (storageBufferByteSize(buffer->byteSize, resource.format, resource.shape, resource.stride,
+                                  resource.elementCount, size) != Status::Success) {
+            throw std::runtime_error("Storage buffer byte size cannot be determined");
+        }
+        return size;
+    }
+
+    vk::DeviceSize elementSize = 0;
+    if (formatByteSize(resource.format, elementSize) != Status::Success) {
+        throw std::runtime_error("Unsupported resource format for byte size");
     }
     if (std::holds_alternative<Resource::ImageMetadata>(resource.metadata)) {
-        const auto texelSize = formatByteSize(resource.format);
         const auto extent = resource.imageExtent();
         if (extent.width == 0 || extent.height == 0 || extent.depth == 0) {
             throw std::runtime_error("Image dimensions must be positive");
         }
-
-        auto texelCount = checkedDeviceSizeMultiply(extent.width, extent.height, "Image byte size");
-        texelCount = checkedDeviceSizeMultiply(texelCount, extent.depth, "Image byte size");
-        return checkedDeviceSizeMultiply(texelCount, texelSize, "Image byte size");
+        if (checkedDeviceSizeMultiply(extent.width, extent.height, size) != Status::Success ||
+            checkedDeviceSizeMultiply(size, extent.depth, size) != Status::Success ||
+            checkedDeviceSizeMultiply(size, elementSize, size) != Status::Success) {
+            throw std::runtime_error("Image byte size overflow");
+        }
+        return size;
     }
 
-    const auto elementSize = formatByteSize(resource.format);
-    const auto size = byteSizeFromShapeAndStride(resource.shape, resource.stride, elementSize, "Workload byte size");
-    if (size == 0) {
+    if (byteSizeFromShapeAndStride(resource.shape, resource.stride, elementSize, size) != Status::Success ||
+        size == 0) {
         throw std::runtime_error("Workload resource byte size cannot be determined");
     }
     return size;
@@ -183,11 +218,15 @@ void validateTensorMetadata(vk::Format format, const std::vector<int64_t> &shape
                    blockExtent[2] != 1 || vk::blockSize(format) == 0)) {
         throw std::runtime_error("Tensor format has unsupported packed blocks");
     }
-    const auto elementSize = packed ? vk::blockSize(format) : formatByteSize(format);
+    vk::DeviceSize elementSize = packed ? vk::blockSize(format) : 0;
+    if (!packed && formatByteSize(format, elementSize) != Status::Success) {
+        throw std::runtime_error("Unsupported tensor format for byte size");
+    }
     if (vk::componentCount(format) != 1) {
         throw std::runtime_error("Tensor format must be a single-component format");
     }
-    if (shape.empty() || elementCount(shape) == 0) {
+    vk::DeviceSize count = 0;
+    if (elementCount(shape, count) != Status::Success || count == 0) {
         throw std::runtime_error("Tensor dimensions must be positive and non-empty");
     }
     auto storageShape = shape;
@@ -205,17 +244,29 @@ void validateTensorMetadata(vk::Format format, const std::vector<int64_t> &shape
             if (stride[index] <= 0 || static_cast<vk::DeviceSize>(stride[index]) % elementSize != 0) {
                 throw std::runtime_error("Tensor strides must be positive multiples of the element size");
             }
-            if (index != 0 &&
-                static_cast<vk::DeviceSize>(stride[index - 1]) <
-                    checkedDeviceSizeMultiply(static_cast<vk::DeviceSize>(stride[index]),
-                                              static_cast<vk::DeviceSize>(storageShape[index]), "Tensor stride span")) {
-                throw std::runtime_error("Tensor strides must not overlap elements");
+            if (index != 0) {
+                vk::DeviceSize span = 0;
+                if (checkedDeviceSizeMultiply(static_cast<vk::DeviceSize>(stride[index]),
+                                              static_cast<vk::DeviceSize>(storageShape[index]),
+                                              span) != Status::Success) {
+                    throw std::runtime_error("Tensor stride span overflow");
+                }
+                if (static_cast<vk::DeviceSize>(stride[index - 1]) < span) {
+                    throw std::runtime_error("Tensor strides must not overlap elements");
+                }
             }
         }
-        (void)checkedDeviceSizeMultiply(static_cast<vk::DeviceSize>(stride.front()),
-                                        static_cast<vk::DeviceSize>(storageShape.front()), "Tensor storage size");
+        vk::DeviceSize storageSize = 0;
+        if (checkedDeviceSizeMultiply(static_cast<vk::DeviceSize>(stride.front()),
+                                      static_cast<vk::DeviceSize>(storageShape.front()),
+                                      storageSize) != Status::Success) {
+            throw std::runtime_error("Tensor storage size overflow");
+        }
     }
-    (void)byteSizeFromShapeAndStride(storageShape, stride, elementSize, "Workload byte size");
+    vk::DeviceSize size = 0;
+    if (byteSizeFromShapeAndStride(storageShape, stride, elementSize, size) != Status::Success) {
+        throw std::runtime_error("Workload byte size has invalid shape/strides or size overflow");
+    }
 }
 
 std::vector<int64_t> deriveScalePlaneStrides(const std::vector<int64_t> &valueStrides, int64_t valueBlockBytes) {
