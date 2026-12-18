@@ -7,6 +7,8 @@
 
 #include "workload_impl.hpp"
 
+#include "mlworkloadlib/status.hpp"
+
 #include <vulkan/vulkan.hpp>
 
 #include <array>
@@ -23,7 +25,8 @@ namespace mlsdk::workloadlib::detail {
  * Module metadata
  *******************************************************************************/
 
-Module moduleFromImplementation(ModuleImplementation implementation, std::string name, std::string entryPoint);
+Status moduleFromImplementation(ModuleImplementation implementation, std::string name, std::string entryPoint,
+                                Module &module, std::string *diagnostic = nullptr);
 
 /*******************************************************************************
  * Workload builder

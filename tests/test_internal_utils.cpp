@@ -45,11 +45,15 @@ TEST(InternalUtils, ModuleImplementationSelectsEntryPoint) {
     ModuleImplementation implementation;
     implementation.codeKind = ModuleCodeKind::Spirv;
     implementation.spirv = {0x07230203};
-    EXPECT_EQ(moduleFromImplementation(implementation, "module", "original").entryPoint, "original");
+    Module module;
+    ASSERT_EQ(moduleFromImplementation(implementation, "module", "original", module), Status::Success);
+    EXPECT_EQ(module.entryPoint, "original");
     implementation.entryPoint = "replacement";
-    EXPECT_EQ(moduleFromImplementation(implementation, "module", "original").entryPoint, "replacement");
+    ASSERT_EQ(moduleFromImplementation(implementation, "module", "original", module), Status::Success);
+    EXPECT_EQ(module.entryPoint, "replacement");
     implementation.entryPoint = "";
-    EXPECT_THROW((void)moduleFromImplementation(implementation, "module", "original"), std::runtime_error);
+    EXPECT_EQ(moduleFromImplementation(implementation, "module", "original", module), Status::InvalidArgument);
+    EXPECT_EQ(module.entryPoint, "replacement");
 }
 
 TEST(InternalUtils, ComputesStridedResourceByteSizeWithCheckedArithmetic) {

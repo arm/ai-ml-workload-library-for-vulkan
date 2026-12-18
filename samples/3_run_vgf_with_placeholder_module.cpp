@@ -134,7 +134,7 @@ int main() {
         ModuleImplementation implementation;
         implementation.codeKind = ModuleCodeKind::Spirv;
         implementation.spirv.assign(addBuffersSpirv.begin(), addBuffersSpirv.end());
-        session.bindModule(workload.placeholderModule(0), std::move(implementation));
+        checkBinding(session.bindModule(workload.placeholderModule(0), std::move(implementation)));
         session.configure();
         // [placeholder-module-binding-end]
 
