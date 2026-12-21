@@ -69,10 +69,12 @@ struct Session::Impl {
      * Configuration
      **************************************************************************/
 
-    void createPipeline(detail::CompiledExecutable &compiledExecutable, uint32_t executableIndex) const;
-    void configureExecutableState(uint32_t executableIndex);
+    Status createPipeline(detail::CompiledExecutable &compiledExecutable, uint32_t executableIndex,
+                          std::string *diagnostic) const;
+    ExecutableState configureExecutableState(const detail::CompiledExecutable &compiledExecutable,
+                                             uint32_t executableIndex) const;
     const ExecutableState &graphExecutableState(uint32_t executableIndex) const;
-    void compileOrReuseExecutables();
+    Status compileOrReuseExecutables(std::optional<detail::CompiledState> &newState, std::string *diagnostic) const;
 
   public:
     bool compilationInputsMutable() const;
@@ -81,7 +83,7 @@ struct Session::Impl {
     const SpecializationInfo &specializationForCompilation(uint32_t executableIndex) const;
     std::vector<vk::PushConstantRange> pushConstantRangesForCompilation(uint32_t executableIndex) const;
     void selectTiling(uint32_t resourceIndex, detail::ResourceTiling tiling);
-    void configure();
+    Status configure(std::string *diagnostic);
     std::vector<vk::DataGraphPipelinePropertyARM> dataGraphPipelineProperties(uint32_t executableIndex) const;
     DataGraphPipelinePropertyData dataGraphPipelineProperty(uint32_t executableIndex,
                                                             vk::DataGraphPipelinePropertyARM property) const;

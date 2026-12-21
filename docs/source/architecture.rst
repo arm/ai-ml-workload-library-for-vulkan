@@ -240,8 +240,8 @@ is independent of who supplies each public resource.
 
 By default, a session has its own compiled state. Applications can instead pass
 a ``CompiledExecution`` to several sessions for the same context and workload.
-The first compilation builds the shared pipelines and layouts; subsequent
-sessions reuse them while retaining separate graph sessions, graph-session
+The first successful configuration publishes the shared pipelines and layouts.
+Subsequent sessions reuse them while retaining separate graph sessions, graph-session
 memory, and command state. This differs from a Vulkan® pipeline cache, which is
 an optional caller-owned input to pipeline creation rather than an owner of the
 library's shared compiled objects.
@@ -273,7 +273,8 @@ The session supplies compilation inputs without modifying the original
   the library does not rewrite that interface to match arbitrary code.
 * **Specialization:** an override replaces the entire specialization map; an empty
   map selects shader defaults.
-* **Push-constant layout:** a compute executable can select a size before compilation.
+* **Push-constant layout:** a compute executable can select a size before
+  the first successful configuration.
   The override creates a range starting at zero, or removes the ranges for size
   zero. Without an override the original ranges remain. The bytes later supplied
   through ``BindingSet::bindPushConstants()`` are execution data captured by
@@ -300,28 +301,30 @@ preparation, after public resources have been bound.
 A ``CompiledExecution`` is associated with the exact ``Context`` and ``Workload``
 objects supplied at construction; another wrapper around equivalent Vulkan®
 handles is not interchangeable. The compiling session supplies the inputs for
-all shared pipelines. Successful pipeline compilation freezes module code,
+all shared pipelines. Successful configuration freezes module code,
 specialization, and push layout. A later session must have no pending compilation
 inputs when reusing them, even if its pending values match those already compiled.
 
 Graph tensor tiling, tiling of related alias peers, and graph alias tensor strides
-must match the compiled requirements. Sessions created after compilation inherit
-the fixed tiling choices; earlier sessions must select compatible choices before
-reuse. Other tiling choices remain session-local. These compatibility constraints
-are separate from host-side serialization: creating or configuring sessions and
-changing their tiling selections while sharing compiled state must be serialized.
+must match the compiled requirements. Sessions created after the first successful
+configuration inherit the fixed tiling choices. Earlier sessions must select
+compatible choices before reuse. Other tiling choices remain session-local.
+These compatibility constraints are separate from host-side serialization:
+creating or configuring sessions and changing their tiling selections while
+sharing compiled state must be serialized.
 
-Compiled state is installed only after every executable pipeline has been built.
-If pipeline compilation fails first, pending inputs (module code, specialization
-values, push-constant layout overrides, graph binaries, and executable pipeline-cache
-options) are retained so a missing implementation can be supplied or an override
-corrected and compilation retried.
-Pending inputs belong to that session; a new session must supply its own.
-Configuration then continues beyond compilation by creating per-session graph
-sessions and their memory, command pool, command buffer, and fence. Failure in
-those later steps does not undo successful shared compilation. This retry
-behavior therefore does not imply that every configuration failure restores an
-unconfigured shared state.
+After building pipelines and layouts, the compiling session creates its graph
+sessions and their memory, command pool, command buffer, and fence. It publishes
+the compiled state only when all these steps succeed.
+
+If compilation or any later configuration step fails, the session discards
+any newly built pipelines and layouts. It retains its pending module
+code, specialization values, push-constant layout overrides, graph binaries,
+and pipeline-cache options so the caller can correct inputs and retry.
+A new session must supply its own inputs.
+
+If a session reuses previously published pipelines and layouts, a failure
+during configuration leaves that shared state intact.
 
 .. _wl-architecture-binaries:
 
@@ -349,8 +352,8 @@ inputs with an already compiled graph representation.
 The binary bytes are borrowed and must meet the device's binary-data alignment.
 The binding copies the optional identifier, but does not copy the binary payload.
 With ``ImplementationManaged`` storage, keep bytes alive through successful
-configuration and through any pipeline-compilation retry, or supply a replacement
-before retrying. With ``ApplicationBacked`` storage, keep them accessible and
+configuration. Before retrying, keep the bytes alive or bind a replacement.
+With ``ApplicationBacked`` storage, keep them accessible and
 unchanged until every pipeline created from them has been destroyed, including
 pipelines retained by shared compiled state. This lifetime can exceed the
 session that originally supplied the binary.
@@ -362,13 +365,13 @@ Enable the extension and its ``dataGraphBinaries`` feature on the device.
 The selected Vulkan® pipeline cache is forwarded for binary-backed creation, where
 Vulkan® ignores it.
 
-For module-backed pipelines, ``SessionOptions::pipelineCache`` supplies the default; before shared
-compilation, ``Session::setExecutableOptions()`` can select or explicitly disable
-the cache for an executable. Keep borrowed cache wrappers at stable addresses
-and their caches valid until configuration finishes using them. Successful
-compilation fixes the shared pipelines; later setters are rejected, and pending
-overrides prevent reuse of pipelines compiled by another session. See
-:doc:`usage` for cache override and retry contracts.
+For module-backed pipelines, ``SessionOptions::pipelineCache`` supplies the default.
+Use ``Session::setExecutableOptions()`` to select or explicitly disable the cache
+for an executable. Keep borrowed cache wrappers at stable addresses and their
+caches valid until configuration finishes using them. The first successful
+configuration fixes the shared pipelines. Later calls to change these options
+are rejected, and pending overrides prevent reuse of pipelines published by
+another session. See :doc:`usage` for cache override and retry contracts.
 
 Loading, validating, and saving cache files remains application
 policy. Reusing that cache and retaining a ``CompiledExecution`` address different

@@ -82,12 +82,12 @@ class Session;
  *
  * A Session builds it during configure(); later Sessions reuse it. Context and
  * Workload must outlive this object and Sessions using its state. Sessions keep
- * the compiled state alive if this object is moved or destroyed. The compiling
- * Session supplies compilation inputs before the shared pipelines are created.
- * Later Sessions reuse the pipelines without rebinding those inputs.
+ * the compiled state alive if this object is moved or destroyed. The first
+ * successful Session::configure() publishes the shared pipelines and fixes
+ * their inputs. Later Sessions reuse the pipelines without rebinding those inputs.
  * Creating or configuring Sessions and changing their tiling selections while
  * sharing this state must be serialized. Graph tensor tiling and the tiling of
- * its alias peers are fixed after compilation; other tiling choices remain
+ * its alias peers are fixed at publication. Other tiling choices remain
  * local to each Session. Graph tensor strides must also match the compiled values.
  */
 class CompiledExecution final {

@@ -47,7 +47,7 @@ int main() {
         utils::clearDeviceMemory(contextView.device, outputBuffer.memory());
 
         Session session(context, workload);
-        session.configure();
+        configureSession(session);
         auto bindings = session.createBindingSet();
         checkBinding(bindings.bindBuffer(workload.resource(0), {lhsBuffer.handle(), lhsBuffer.memory()}));
         checkBinding(bindings.bindBuffer(workload.resource(1), {rhsBuffer.handle(), rhsBuffer.memory()}));

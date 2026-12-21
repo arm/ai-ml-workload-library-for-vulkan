@@ -18,7 +18,14 @@ A workload is executed through the following sequence:
    physical device, device, queue family, and queue.
 
 3. Create a ``Session``, bind any needed executable or placeholder modules or
-   data-graph binaries, then call ``Session::configure()``.
+   data-graph binaries, then call ``Session::configure()`` and check for
+   ``Status::Success`` before creating bindings. Pass a ``std::string *`` to
+   receive diagnostic text, including compiler errors. The examples use the
+   samples’ ``configureSession()`` helper to report failures.
+   A failed attempt leaves the session unconfigured. For example, on
+   ``MissingImplementation``, bind the missing module or binary and retry.
+   On ``CompilationRequired``, use a populated cache or create a session
+   whose options allow compilation.
 
    - To replace embedded code or supply missing code for one executable, call
      ``Session::bindModule(workload.executable(index), implementation)``.
@@ -201,8 +208,8 @@ update preserves any previous binding. Once the session or its shared
 pipelines have been configured, binding returns ``Status::InvalidState``.
 
 Bind replacement code with
-``Session::bindModule(workload.executable(index), implementation)`` before
-pipeline compilation. This overrides embedded code and placeholder bindings for
+``Session::bindModule(workload.executable(index), implementation)``.
+This overrides embedded code and placeholder bindings for
 that executable, allowing steps sharing a module to use different
 implementations. The original workload remains unchanged.
 Graph executables require SPIR-V™ replacements. This also applies to a
@@ -226,14 +233,14 @@ the effective push-constant layout. An executable cannot have both a module
 replacement and a data-graph binary. A graph using a binary cannot have
 tensor stride overrides on any of its bound resources.
 
-Supply replacements before the first successful shared compilation; see
-:ref:`wl-architecture-compilation` for binding and reuse restrictions.
+Supply replacements before the first successful configuration of the shared
+pipelines. See :ref:`wl-architecture-compilation` for binding and reuse restrictions.
 
 Executable specialization overrides
 -----------------------------------
 
-Call ``Session::setSpecializationInfo(executable, specialization)`` before pipeline
-compilation to replace one compute or data-graph executable's entire map. For
+Call ``Session::setSpecializationInfo(executable, specialization)``
+to replace one compute or data-graph executable's entire map. For
 example, to select specialization constant ID 0:
 
 .. code-block:: cpp
@@ -244,7 +251,7 @@ example, to select specialization constant ID 0:
    specialization.mapEntries = {{0, 0, sizeof(value)}};
    specialization.data.assign(bytes, bytes + sizeof(value));
    session.setSpecializationInfo(workload.executable(0), std::move(specialization));
-   session.configure();
+   configureSession(session);
 
 An empty map selects shader defaults. Steps sharing a module can use different
 maps. ``ExecutableView::specializationInfo()`` continues to report the original
@@ -252,8 +259,8 @@ workload map. ``Session::specializationInfo(executable)`` returns an independent
 copy of the pending map, or the specialization overrides used to compile the
 pipelines once pipelines exist; it does not inspect shader defaults.
 
-Set overrides before the first successful shared compilation and follow
-:ref:`wl-architecture-compilation` when reusing compiled state or retrying.
+Set overrides before the first successful configuration of the shared pipelines.
+Follow :ref:`wl-architecture-compilation` when reusing compiled state or retrying.
 Data-graph binaries require an empty effective specialization map.
 
 Resource binding
@@ -362,7 +369,7 @@ tensor shaped ``[height, width, 4]``:
       const auto layout = image.getSubresourceLayout({vk::ImageAspectFlagBits::eColor, 0, 0});
       session.setImageTiling(imageResource, vk::ImageTiling::eLinear);
       session.setTensorStrides(peer, {static_cast<int64_t>(layout.rowPitch), 4, 1});
-      session.configure();
+      configureSession(session);
       const auto imageReq = image.getMemoryRequirements();
       const auto peerReq = session.aliasPeerMemoryRequirements(peer);
       const auto regionSize = std::max(imageReq.size, layout.offset + peerReq.memory.size);
@@ -429,7 +436,8 @@ bindings of the same image do not require such a group. See
 Push constants
 --------------
 
-Before pipeline compilation, call ``Session::setPushConstantSize(executable, size)``
+Before the first successful configuration of the shared pipelines, call
+``Session::setPushConstantSize(executable, size)``
 to replace a compute executable's push-constant layout. A nonzero size creates
 one compute-stage range at offset zero; zero removes all ranges. Sizes must be
 divisible by four and within the device's ``maxPushConstantsSize`` limit.
@@ -443,7 +451,7 @@ This allows replacement code to use push constants absent from the VGF:
        return status;
    }
    session.setPushConstantSize(executable, 40);
-   session.configure();
+   configureSession(session);
 
 ``Session::pushConstantSize(executable)`` returns the effective largest range end;
 ``ExecutableView::pushConstantSize()`` retains the original workload value.
@@ -517,7 +525,8 @@ Pipeline options
 ----------------
 
 ``SessionOptions::pipelineCache`` supplies the default application pipeline cache.
-Executables inherit this cache. Before shared pipeline compilation, call
+Executables inherit this cache. Before the first successful configuration of
+the shared pipelines, call
 ``Session::setExecutableOptions(executable, options)``
 with ``ExecutableOptions::pipelineCache`` to select a cache for one executable.
 Passing ``{}`` or ``{nullptr}`` explicitly disables its application cache instead
@@ -532,20 +541,22 @@ compatibility, and retry rules.
 
 Set ``SessionOptions::failOnCompileRequired`` to prevent compilation for all
 pipeline creations. The device must support ``pipelineCreationCacheControl`` and
-have it enabled. A compile-required result throws
-``vk::SystemError`` with ``ePipelineCompileRequired``, even without this policy.
+have it enabled. If Vulkan® reports ``ePipelineCompileRequired``,
+``Session::configure()`` returns ``Status::CompilationRequired`` even when this
+policy is disabled.
 Preventing compilation does not guarantee an application-cache hit.
 
 Set ``SessionOptions::collectPipelineCreationFeedback`` to collect original
 creation reports. ``Session::pipelineCreationReport(executable)`` returns a copy,
-or ``std::nullopt`` when collection is disabled or compilation has not published
-all pipelines successfully. Compute reports have one stage; graph reports have
+or ``std::nullopt`` when collection is disabled or until the first successful
+configuration. Compute reports have one stage; graph reports have
 none, including binary-backed graphs. Check the ``eValid`` flag independently
 for the pipeline and each stage before interpreting feedback. An application-cache
 hit requires both ``eValid`` and ``eApplicationPipelineCacheHit``.
 
-Failed compilation discards all reports and pipelines. Reports are shared with
-the compiled state and remain available after the creating session is destroyed.
+A failed configuration discards newly created reports and pipelines.
+Published reports remain available through the shared compiled state after
+the creating session is destroyed.
 Access does not require the querying session to configure. Reuse and rejected
 repeated configuration preserve the original reports. Binary-backed creation
 accepts the same policy and feedback options.
@@ -570,8 +581,8 @@ for the workload lifetime. Bound binary bytes must meet the device's
 ``dataGraphPipelineBinaryDataAlignment`` requirement:
 
 - With default ``ImplementationManaged`` storage, retain the bytes through
-  successful ``configure()``; keep them alive or bind a replacement before retrying
-  failed compilation.
+  the first successful ``configure()``. Keep them alive or bind a replacement
+  before retrying.
 - With ``ApplicationBacked`` storage, retain accessible, unchanged bytes until
   every derived pipeline is destroyed, including pipelines shared by sessions.
 
@@ -596,7 +607,7 @@ the ``dataGraphOpticalFlow`` feature of ``VK_ARM_data_graph_optical_flow``.
 
     auto workload = Workload::fromOpticalFlow(desc);
     Session session(context, workload);
-    session.configure();
+    configureSession(session);
 
     using Role = OpticalFlowRole;
     auto input = workload.resource(Role::TemplateImage);

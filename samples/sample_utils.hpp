@@ -5,6 +5,7 @@
 #pragma once
 
 #include "add_buffers_spirv.hpp"
+#include "mlworkloadlib/session.hpp"
 #include "mlworkloadlib/status.hpp"
 #include "mlworkloadlib/workload.hpp"
 #include "mlworkloadlib_utils/mapped_device_memory.hpp"
@@ -22,6 +23,13 @@ namespace mlsdk::workloadlib::samples {
 inline void checkBinding(Status status) {
     if (status != Status::Success) {
         throw std::runtime_error("Binding update failed: " + std::string(statusMessage(status)));
+    }
+}
+
+inline void configureSession(Session &session) {
+    std::string diagnostic;
+    if (session.configure(&diagnostic) != Status::Success) {
+        throw std::runtime_error(diagnostic);
     }
 }
 

@@ -207,26 +207,22 @@ void populateDataGraphResources(DataGraphPipelineCreateStorage &storage, const E
  * Module resolution
  *******************************************************************************/
 
-Module moduleForExecutable(const Workload &workload, const std::map<uint32_t, Module> &moduleImplementations,
-                           const std::map<uint32_t, Module> &executableModuleImplementations,
-                           uint32_t executableIndex) {
+const Module *moduleForExecutable(const Workload &workload, const std::map<uint32_t, Module> &moduleImplementations,
+                                  const std::map<uint32_t, Module> &executableModuleImplementations,
+                                  uint32_t executableIndex) {
     if (const auto implementation = executableModuleImplementations.find(executableIndex);
         implementation != executableModuleImplementations.end()) {
-        return implementation->second;
+        return &implementation->second;
     }
     const auto &workloadState = workloadImpl(workload);
     const auto &executable = workloadState.executables.at(executableIndex);
     const auto &workloadModule = workloadState.modules.at(executable.moduleIndex.value());
     if (workloadModule.codeKind != ModuleCodeKind::Missing) {
-        return workloadModule;
+        return &workloadModule;
     }
 
     const auto moduleImplementationIt = moduleImplementations.find(executable.moduleIndex.value());
-    if (moduleImplementationIt == moduleImplementations.end()) {
-        throw std::runtime_error("Workload module '" + workloadModule.name +
-                                 "' requires an application-supplied implementation");
-    }
-    return moduleImplementationIt->second;
+    return moduleImplementationIt == moduleImplementations.end() ? nullptr : &moduleImplementationIt->second;
 }
 
 /*******************************************************************************
@@ -296,46 +292,55 @@ void applyPipelineCreationOptions(CreateInfo &info, bool failOnCompileRequired, 
     }
 }
 
-void checkPipelineCreation(const vk::raii::Pipeline &pipeline, vk::Result result) {
-    if (result == vk::Result::ePipelineCompileRequired) {
-        throw vk::SystemError(vk::make_error_code(result), "Pipeline creation requires compilation");
+Status finishPipelineCreation(vk::raii::Pipeline pipeline, vk::Result result, vk::raii::Pipeline &output,
+                              std::string *diagnostic) {
+    if (result != vk::Result::eSuccess) {
+        if (diagnostic) {
+            *diagnostic = "Pipeline creation failed: " + vk::to_string(result);
+        }
+        return detail::vulkanStatus(result);
     }
-    vk::detail::resultCheck(result, "Pipeline creation failed");
     if (!*pipeline) {
-        throw std::runtime_error("Pipeline creation returned a null pipeline");
+        if (diagnostic) {
+            *diagnostic = "Pipeline creation returned a null pipeline";
+        }
+        return Status::VulkanError;
     }
+    output = std::move(pipeline);
+    return Status::Success;
 }
 
-vk::raii::Pipeline createComputePipeline(const ContextView &contextView, const vk::PipelineCache &pipelineCache,
-                                         const vk::ComputePipelineCreateInfo &pipelineCreateInfo) {
+Status createComputePipeline(const ContextView &contextView, const vk::PipelineCache &pipelineCache,
+                             const vk::ComputePipelineCreateInfo &pipelineCreateInfo, vk::raii::Pipeline &output,
+                             std::string *diagnostic) {
     const auto &device = contextView.device.get();
     vk::Pipeline handle;
     const auto result = (*device).createComputePipelines(pipelineCache, 1, &pipelineCreateInfo, nullptr, &handle,
                                                          *device.getDispatcher());
     // Adopt any returned handle before checking the result so failures also clean it up.
     vk::raii::Pipeline pipeline(device, static_cast<VkPipeline>(handle));
-    checkPipelineCreation(pipeline, result);
-    return pipeline;
+    return finishPipelineCreation(std::move(pipeline), result, output, diagnostic);
 }
 
-vk::raii::Pipeline createDataGraphPipeline(const ContextView &contextView, const vk::PipelineCache &pipelineCache,
-                                           const vk::DataGraphPipelineCreateInfoARM &pipelineCreateInfo) {
+Status createDataGraphPipeline(const ContextView &contextView, const vk::PipelineCache &pipelineCache,
+                               const vk::DataGraphPipelineCreateInfoARM &pipelineCreateInfo, vk::raii::Pipeline &output,
+                               std::string *diagnostic) {
     const auto &device = contextView.device.get();
     vk::Pipeline handle;
     const auto result = (*device).createDataGraphPipelinesARM(nullptr, pipelineCache, 1, &pipelineCreateInfo, nullptr,
                                                               &handle, *device.getDispatcher());
     // Adopt any returned handle before checking the result so failures also clean it up.
     vk::raii::Pipeline pipeline(device, static_cast<VkPipeline>(handle));
-    checkPipelineCreation(pipeline, result);
-    return pipeline;
+    return finishPipelineCreation(std::move(pipeline), result, output, diagnostic);
 }
 
-vk::raii::Pipeline createComputePipeline(const Executable &executable, const SpecializationInfo &specialization,
-                                         const Module &compiledModule, const vk::raii::ShaderModule &shaderModule,
-                                         const vk::raii::PipelineLayout &pipelineLayout, const ContextView &contextView,
-                                         const vk::PipelineCache &pipelineCache,
-                                         const std::optional<PipelineRobustnessOptions> &pipelineRobustness,
-                                         bool failOnCompileRequired, PipelineCreationReport *report) {
+Status createComputePipeline(const Executable &executable, const SpecializationInfo &specialization,
+                             const Module &compiledModule, const vk::raii::ShaderModule &shaderModule,
+                             const vk::raii::PipelineLayout &pipelineLayout, const ContextView &contextView,
+                             const vk::PipelineCache &pipelineCache,
+                             const std::optional<PipelineRobustnessOptions> &pipelineRobustness,
+                             bool failOnCompileRequired, PipelineCreationReport *report, vk::raii::Pipeline &output,
+                             std::string *diagnostic) {
     const auto &dispatchShape = executable.dispatchShape;
     if (dispatchShape[0] == 0 || dispatchShape[1] == 0 || dispatchShape[2] == 0) {
         throw std::runtime_error("Compute shader executables must have a non-zero 3D dispatch shape");
@@ -356,17 +361,17 @@ vk::raii::Pipeline createComputePipeline(const Executable &executable, const Spe
     }
     vk::PipelineCreationFeedbackCreateInfo feedback;
     applyPipelineCreationOptions(pipelineCreateInfo, failOnCompileRequired, report, feedback);
-    return createComputePipeline(contextView, pipelineCache, pipelineCreateInfo);
+    return createComputePipeline(contextView, pipelineCache, pipelineCreateInfo, output, diagnostic);
 }
 
-vk::raii::Pipeline createDataGraphPipeline(const Executable &executable, const SpecializationInfo &specialization,
-                                           const Module &compiledModule, const vk::raii::ShaderModule &shaderModule,
-                                           const vk::raii::PipelineLayout &pipelineLayout, const Workload &workload,
-                                           const ContextView &contextView, const vk::PipelineCache &pipelineCache,
-                                           bool enableNeuralStatistics,
-                                           const std::vector<detail::ResourceTiling> &resourceTilings,
-                                           const std::map<uint32_t, std::vector<int64_t>> &tensorStrideOverrides,
-                                           bool failOnCompileRequired, PipelineCreationReport *report) {
+Status createDataGraphPipeline(const Executable &executable, const SpecializationInfo &specialization,
+                               const Module &compiledModule, const vk::raii::ShaderModule &shaderModule,
+                               const vk::raii::PipelineLayout &pipelineLayout, const Workload &workload,
+                               const ContextView &contextView, const vk::PipelineCache &pipelineCache,
+                               bool enableNeuralStatistics, const std::vector<detail::ResourceTiling> &resourceTilings,
+                               const std::map<uint32_t, std::vector<int64_t>> &tensorStrideOverrides,
+                               bool failOnCompileRequired, PipelineCreationReport *report, vk::raii::Pipeline &output,
+                               std::string *diagnostic) {
     if (enableNeuralStatistics && (executable.dataGraphPipelineFlags &
                                    vk::PipelineCreateFlagBits2::eProtectedAccessOnly) != vk::PipelineCreateFlags2{}) {
         throw std::runtime_error("Neural statistics cannot be enabled for a protected-access-only data graph pipeline");
@@ -412,15 +417,15 @@ vk::raii::Pipeline createDataGraphPipeline(const Executable &executable, const S
                                                           storage.resourceInfos.data(), pipelineSource);
     vk::PipelineCreationFeedbackCreateInfo feedback;
     applyPipelineCreationOptions(pipelineCreateInfo, failOnCompileRequired, report, feedback);
-    return createDataGraphPipeline(contextView, pipelineCache, pipelineCreateInfo);
+    return createDataGraphPipeline(contextView, pipelineCache, pipelineCreateInfo, output, diagnostic);
 }
 
 #ifdef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
-vk::raii::Pipeline createDataGraphBinaryPipeline(const Executable &executable,
-                                                 const vk::raii::PipelineLayout &pipelineLayout,
-                                                 const ContextView &contextView, const vk::PipelineCache &pipelineCache,
-                                                 const DataGraphBinaryInput &input, bool enableNeuralStatistics,
-                                                 bool failOnCompileRequired, PipelineCreationReport *report) {
+Status createDataGraphBinaryPipeline(const Executable &executable, const vk::raii::PipelineLayout &pipelineLayout,
+                                     const ContextView &contextView, const vk::PipelineCache &pipelineCache,
+                                     const DataGraphBinaryInput &input, bool enableNeuralStatistics,
+                                     bool failOnCompileRequired, PipelineCreationReport *report,
+                                     vk::raii::Pipeline &output, std::string *diagnostic) {
     const auto properties =
         contextView.physicalDevice.get()
             .getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceDataGraphBinariesPropertiesARM>();
@@ -455,7 +460,7 @@ vk::raii::Pipeline createDataGraphBinaryPipeline(const Executable &executable,
                                                           nullptr, &binaryInfo);
     vk::PipelineCreationFeedbackCreateInfo feedback;
     applyPipelineCreationOptions(pipelineCreateInfo, failOnCompileRequired, report, feedback);
-    return createDataGraphPipeline(contextView, pipelineCache, pipelineCreateInfo);
+    return createDataGraphPipeline(contextView, pipelineCache, pipelineCreateInfo, output, diagnostic);
 }
 #endif
 
@@ -580,7 +585,8 @@ void Session::Impl::selectTiling(uint32_t resourceIndex, detail::ResourceTiling 
  * Compiled workload construction
  *******************************************************************************/
 
-void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutable, uint32_t executableIndex) const {
+Status Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutable, uint32_t executableIndex,
+                                     std::string *diagnostic) const {
     const auto &executable = workloadImpl(workload).executables.at(executableIndex);
     if (executable.type != ExecutableKind::Graph && executable.type != ExecutableKind::Compute) {
         throw std::runtime_error("Session only supports data graph and compute shader executables");
@@ -613,74 +619,82 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
 #ifdef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
     if (const auto binaryInput = dataGraphBinaryInputs.find(executableIndex);
         executable.type == ExecutableKind::Graph && binaryInput != dataGraphBinaryInputs.end()) {
-        compiledExecutable.pipeline = createDataGraphBinaryPipeline(
-            executable, compiledExecutable.pipelineLayout, contextView, pipelineCache, binaryInput->second,
-            options.neuralStatistics.has_value(), options.failOnCompileRequired, report);
-        return;
+        return createDataGraphBinaryPipeline(executable, compiledExecutable.pipelineLayout, contextView, pipelineCache,
+                                             binaryInput->second, options.neuralStatistics.has_value(),
+                                             options.failOnCompileRequired, report, compiledExecutable.pipeline,
+                                             diagnostic);
     }
 #endif
 
     Module compiledModule;
     if (executable.moduleIndex) {
-        compiledModule =
+        const auto *module =
             moduleForExecutable(workload, moduleImplementations, executableModuleImplementations, executableIndex);
+        if (!module || module->codeKind == ModuleCodeKind::Missing ||
+            module->codeKind == ModuleCodeKind::ExternalDataGraphBinary) {
+            if (diagnostic) {
+                *diagnostic = "Executable '" + executable.name + "' requires an application-supplied implementation";
+            }
+            return Status::MissingImplementation;
+        }
+        compiledModule = *module;
         if (isSourceModule(compiledModule.codeKind)) {
             SourceCompileOutput output;
             const auto status =
                 detail::compileSourceModule(compiledModule, executable.type, options.sourceCompiler, output);
             if (status != Status::Success) {
-                throw std::runtime_error(std::string("Source module '") + compiledModule.name +
-                                         "': " + std::string(statusMessage(status)) +
-                                         (output.diagnostics.empty() ? "" : ": " + output.diagnostics));
+                if (diagnostic) {
+                    *diagnostic = "Source module '" + compiledModule.name + "': " + std::string(statusMessage(status));
+                    if (!output.diagnostics.empty()) {
+                        diagnostic->append(": ").append(output.diagnostics);
+                    }
+                }
+                return status;
+            }
+            if (output.spirv.empty()) {
+                return Status::CompilationFailed;
             }
             compiledModule.code = std::move(output.spirv);
-        } else {
-            switch (compiledModule.codeKind) {
-            case ModuleCodeKind::Spirv:
-                if (compiledModule.code.empty()) {
-                    throw std::runtime_error("SPIR-V module code must not be empty");
-                }
-                break;
-            case ModuleCodeKind::ExternalDataGraphBinary:
-                throw std::runtime_error("External data-graph binary module requires Session::bindDataGraphBinary()");
-            case ModuleCodeKind::Missing:
-                throw std::runtime_error("Workload module requires an application-supplied implementation");
-            default:
-                throw std::runtime_error("Unsupported workload module code kind");
+        } else if (compiledModule.codeKind != ModuleCodeKind::Spirv) {
+            return Status::Unsupported;
+        } else if (compiledModule.code.empty()) {
+            if (diagnostic) {
+                *diagnostic = "SPIR-V module code must not be empty";
             }
+            return Status::InvalidWorkload;
         }
         compiledExecutable.shaderModule = createShaderModule(compiledModule, contextView);
     }
 
     if (executable.type == ExecutableKind::Compute) {
-        compiledExecutable.pipeline =
-            createComputePipeline(executable, compiledExecutable.specializationInfo, compiledModule,
-                                  compiledExecutable.shaderModule, compiledExecutable.pipelineLayout, contextView,
-                                  pipelineCache, options.pipelineRobustness, options.failOnCompileRequired, report);
-    } else {
-        compiledExecutable.pipeline =
-            createDataGraphPipeline(executable, compiledExecutable.specializationInfo, compiledModule,
-                                    compiledExecutable.shaderModule, compiledExecutable.pipelineLayout, workload,
-                                    contextView, pipelineCache, options.neuralStatistics.has_value(), resourceTilings,
-                                    tensorStrideOverrides, options.failOnCompileRequired, report);
+        return createComputePipeline(executable, compiledExecutable.specializationInfo, compiledModule,
+                                     compiledExecutable.shaderModule, compiledExecutable.pipelineLayout, contextView,
+                                     pipelineCache, options.pipelineRobustness, options.failOnCompileRequired, report,
+                                     compiledExecutable.pipeline, diagnostic);
     }
+    return createDataGraphPipeline(executable, compiledExecutable.specializationInfo, compiledModule,
+                                   compiledExecutable.shaderModule, compiledExecutable.pipelineLayout, workload,
+                                   contextView, pipelineCache, options.neuralStatistics.has_value(), resourceTilings,
+                                   tensorStrideOverrides, options.failOnCompileRequired, report,
+                                   compiledExecutable.pipeline, diagnostic);
 }
 
 /*******************************************************************************
  * Configuration
  *******************************************************************************/
 
-void Session::Impl::configureExecutableState(uint32_t executableIndex) {
+Session::Impl::ExecutableState
+Session::Impl::configureExecutableState(const detail::CompiledExecutable &compiledExecutable,
+                                        uint32_t executableIndex) const {
     const auto &executable = workloadImpl(workload).executables.at(executableIndex);
     if (executable.type != ExecutableKind::Graph && executable.type != ExecutableKind::Compute) {
         throw std::runtime_error("Session only supports data graph and compute shader executables");
     }
 
-    const auto &compiledExecutable = compiledExecutionState->compiledState->executables.at(executableIndex);
-    auto &executableState = executableStates.emplace_back(compiledExecutable);
+    ExecutableState executableState(compiledExecutable);
 
     if (executable.type == ExecutableKind::Compute) {
-        return;
+        return executableState;
     }
 
     vk::DataGraphPipelineSessionCreateInfoARM sessionCreateInfo({}, *compiledExecutable.pipeline);
@@ -700,6 +714,7 @@ void Session::Impl::configureExecutableState(uint32_t executableIndex) {
     if (!bindInfos.empty()) {
         contextView.device.get().bindDataGraphPipelineSessionMemoryARM(bindInfos);
     }
+    return executableState;
 }
 
 const Session::Impl::ExecutableState &Session::Impl::graphExecutableState(uint32_t executableIndex) const {
@@ -765,7 +780,8 @@ DataGraphSessionMemoryInfo Session::Impl::dataGraphSessionMemory(uint32_t execut
     return memoryInfo[memoryIndex];
 }
 
-void Session::Impl::compileOrReuseExecutables() {
+Status Session::Impl::compileOrReuseExecutables(std::optional<detail::CompiledState> &newState,
+                                                std::string *diagnostic) const {
     std::map<uint32_t, std::vector<int64_t>> aliasTensorStrides;
     const auto &workloadState = workloadImpl(workload);
     for (const auto &executable : workloadState.executables) {
@@ -786,29 +802,26 @@ void Session::Impl::compileOrReuseExecutables() {
         if (aliasTensorStrides != compiledExecutionState->compiledState->aliasTensorStrides) {
             throw std::runtime_error("Session alias tensor strides do not match the compiled execution");
         }
-        return;
+        return Status::Success;
     }
 
     std::vector<detail::CompiledExecutable> compiledExecutables;
     compiledExecutables.reserve(workload.executableCount());
     for (uint32_t executableIndex = 0; executableIndex < workload.executableCount(); ++executableIndex) {
         auto &compiledExecutable = compiledExecutables.emplace_back();
-        createPipeline(compiledExecutable, executableIndex);
+        if (const auto status = createPipeline(compiledExecutable, executableIndex, diagnostic);
+            status != Status::Success) {
+            return status;
+        }
     }
-    compiledExecutionState->compiledState.emplace(
-        detail::CompiledState{detail::fixedPipelineTilings(workload, resourceTilings), std::move(compiledExecutables),
-                              std::move(aliasTensorStrides)});
-    moduleImplementations.clear();
-    executableModuleImplementations.clear();
-    specializationOverrides.clear();
-    pushConstantSizeOverrides.clear();
-    executableOptions.clear();
-    dataGraphBinaryInputs.clear();
+    newState.emplace(detail::CompiledState{detail::fixedPipelineTilings(workload, resourceTilings),
+                                           std::move(compiledExecutables), std::move(aliasTensorStrides)});
+    return Status::Success;
 }
 
-void Session::Impl::configure() {
+Status Session::Impl::configure(std::string *diagnostic) {
     if (configured) {
-        throw std::runtime_error("Session::configure() must only be called once");
+        return Status::InvalidState;
     }
 
     detail::validateAliasGroupTilings(workload, resourceTilings);
@@ -830,22 +843,41 @@ void Session::Impl::configure() {
         }
     }
 
-    // Compiled executables
-    compileOrReuseExecutables();
-
-    // Executable session state
-    executableStates.reserve(workload.executableCount());
+    // Keep all newly created state local until configuration succeeds.
+    std::optional<detail::CompiledState> newCompiledState;
+    if (const auto status = compileOrReuseExecutables(newCompiledState, diagnostic); status != Status::Success) {
+        return status;
+    }
+    const auto &compiled = newCompiledState ? *newCompiledState : *compiledExecutionState->compiledState;
+    std::vector<ExecutableState> newExecutableStates;
+    newExecutableStates.reserve(workload.executableCount());
     for (uint32_t executableIndex = 0; executableIndex < workload.executableCount(); ++executableIndex) {
-        configureExecutableState(executableIndex);
+        newExecutableStates.push_back(configureExecutableState(compiled.executables[executableIndex], executableIndex));
     }
 
-    // Runtime-owned command state
-    commandPool = vk::raii::CommandPool(
-        contextView.device.get(), {vk::CommandPoolCreateFlagBits::eResetCommandBuffer, contextView.queueFamilyIndex});
-    commandBuffer = std::move(
-        contextView.device.get().allocateCommandBuffers({*commandPool, vk::CommandBufferLevel::ePrimary, 1}).front());
-    fence = vk::raii::Fence(contextView.device.get(), {vk::FenceCreateFlagBits::eSignaled});
+    const auto &device = contextView.device.get();
+    auto newCommandPool = vk::raii::CommandPool(
+        device, {vk::CommandPoolCreateFlagBits::eResetCommandBuffer, contextView.queueFamilyIndex});
+    auto newCommandBuffer =
+        std::move(device.allocateCommandBuffers({*newCommandPool, vk::CommandBufferLevel::ePrimary, 1}).front());
+    auto newFence = vk::raii::Fence(device, {vk::FenceCreateFlagBits::eSignaled});
+
+    if (newCompiledState) {
+        // Moving the compiled vector preserves references held by newExecutableStates.
+        compiledExecutionState->compiledState.emplace(std::move(*newCompiledState));
+        moduleImplementations.clear();
+        executableModuleImplementations.clear();
+        specializationOverrides.clear();
+        pushConstantSizeOverrides.clear();
+        executableOptions.clear();
+        dataGraphBinaryInputs.clear();
+    }
+    executableStates = std::move(newExecutableStates);
+    commandPool = std::move(newCommandPool);
+    commandBuffer = std::move(newCommandBuffer);
+    fence = std::move(newFence);
     configured = true;
+    return Status::Success;
 }
 
 /*******************************************************************************
@@ -1253,7 +1285,30 @@ AliasPeerMemoryRequirements Session::aliasPeerMemoryRequirements(AliasPeerView p
                                                     state.tensorStrides(peer.resourceIndex_));
 }
 
-void Session::configure() { sessionImpl().configure(); }
+Status Session::configure(std::string *diagnostic) {
+    if (diagnostic) {
+        diagnostic->clear();
+    }
+    Status status;
+    try {
+        status = sessionImpl().configure(diagnostic);
+    } catch (const vk::SystemError &error) {
+        status = detail::vulkanStatus(static_cast<vk::Result>(error.code().value()));
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+    } catch (const std::runtime_error &error) {
+        // Legacy configuration validators still report errors by exception.
+        status = Status::InvalidWorkload;
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+    }
+    if (diagnostic && diagnostic->empty() && status != Status::Success) {
+        *diagnostic = statusMessage(status);
+    }
+    return status;
+}
 
 /*******************************************************************************
  * Graph diagnostics

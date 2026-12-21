@@ -21,6 +21,8 @@ namespace mlsdk::workloadlib::detail {
 struct DescriptorBinding;
 struct Resource;
 
+Status vulkanStatus(vk::Result result) noexcept;
+
 /*******************************************************************************
  * Workload metadata
  *******************************************************************************/

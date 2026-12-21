@@ -7,6 +7,7 @@
 #include "internal/workload_builder.hpp"
 #include "test_resource_requirements.hpp"
 #include "test_spirv_utils.hpp"
+#include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 
 #include "mlworkloadlib/context.hpp"
@@ -202,7 +203,7 @@ TEST_F(ScaledRuntimeAllocationTest, AllocatesBothPlanesForUnaliasedIntermediate)
 
     auto context = Context::create(requirements_);
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     TensorPlaneCalls calls(context.contextView().device);
     {
         auto bindings = session.createBindingSet();

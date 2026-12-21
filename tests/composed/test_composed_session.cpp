@@ -412,7 +412,7 @@ TEST_F(ComposedSessionExecutionTest, RecordRepeatedImageTensorRoundTrips) {
     auto workload = makeImageTensorRoundTripWorkload();
     auto context = wrappedContext();
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     const std::vector<int64_t> inputShape{1, 8, 8, 4};
     const Buffer inputBuffer(physicalDevice, device, Tensor::numElements(inputShape) * sizeof(int32_t));
     constexpr size_t elements = size_t{4} * 4 * 4;
@@ -466,8 +466,8 @@ TEST_F(ComposedSessionExecutionTest, RecordTwoSagWorkloadsWithAppTensorHandoff) 
 
     Session firstSession(context, firstSag);
     Session secondSession(context, secondSag);
-    firstSession.configure();
-    secondSession.configure();
+    ASSERT_SUCCESS(firstSession.configure());
+    ASSERT_SUCCESS(secondSession.configure());
 
     auto firstBindings = firstSession.createBindingSet();
     ASSERT_SUCCESS(firstBindings.bindTensor(firstSag.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -516,8 +516,8 @@ TEST_F(ComposedSessionExecutionTest, RecordTwoSagWorkloadsRepeatedDifferentInput
 
     Session firstSession(context, firstSag);
     Session secondSession(context, secondSag);
-    firstSession.configure();
-    secondSession.configure();
+    ASSERT_SUCCESS(firstSession.configure());
+    ASSERT_SUCCESS(secondSession.configure());
 
     auto firstBindings = firstSession.createBindingSet();
     ASSERT_SUCCESS(firstBindings.bindTensor(firstSag.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -591,8 +591,8 @@ TEST_F(ComposedSessionExecutionTest, RecordTwoSacWorkloadsWithAppBufferHandoff) 
 
     Session firstSession(context, firstSac);
     Session secondSession(context, secondSac);
-    firstSession.configure();
-    secondSession.configure();
+    ASSERT_SUCCESS(firstSession.configure());
+    ASSERT_SUCCESS(secondSession.configure());
 
     auto firstBindings = firstSession.createBindingSet();
     ASSERT_SUCCESS(firstBindings.bindBuffer(firstSac.resource(0), BufferBindingInfo{*lhsBuffer.buffer}));
@@ -668,9 +668,9 @@ TEST_F(ComposedSessionExecutionTest, RunSacFanOutDagFromOneSacOutputToTwoSacRead
     Session sourceSession(context, sourceSac);
     Session firstReaderSession(context, firstReaderSac);
     Session secondReaderSession(context, secondReaderSac);
-    sourceSession.configure();
-    firstReaderSession.configure();
-    secondReaderSession.configure();
+    ASSERT_SUCCESS(sourceSession.configure());
+    ASSERT_SUCCESS(firstReaderSession.configure());
+    ASSERT_SUCCESS(secondReaderSession.configure());
 
     auto sourceBindings = sourceSession.createBindingSet();
     ASSERT_SUCCESS(sourceBindings.bindBuffer(sourceSac.resource(0), BufferBindingInfo{*sourceSacLhsBuffer.buffer}));
@@ -760,9 +760,9 @@ TEST_F(ComposedSessionExecutionTest, RunSacFanInDagFromTwoSacOutputsToOneSacRead
     Session firstSourceSession(context, firstSourceSac);
     Session secondSourceSession(context, secondSourceSac);
     Session readerSession(context, readerSac);
-    firstSourceSession.configure();
-    secondSourceSession.configure();
-    readerSession.configure();
+    ASSERT_SUCCESS(firstSourceSession.configure());
+    ASSERT_SUCCESS(secondSourceSession.configure());
+    ASSERT_SUCCESS(readerSession.configure());
 
     auto firstSourceBindings = firstSourceSession.createBindingSet();
     ASSERT_SUCCESS(
@@ -862,9 +862,9 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacSequenceWithoutLibraryCompos
     Session addSession(context, sacAdd);
     Session graphSession(context, vgfMaxpool);
     Session subtractSession(context, sacSubtract);
-    addSession.configure();
-    graphSession.configure();
-    subtractSession.configure();
+    ASSERT_SUCCESS(addSession.configure());
+    ASSERT_SUCCESS(graphSession.configure());
+    ASSERT_SUCCESS(subtractSession.configure());
 
     auto addBindings = addSession.createBindingSet();
     ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
@@ -955,9 +955,9 @@ TEST_F(ComposedSessionExecutionTest, RecordSacMultiSegmentVgfSacSequenceWithoutL
     Session addSession(context, sacAdd);
     Session graphSession(context, vgfMaxpool);
     Session subtractSession(context, sacSubtract);
-    addSession.configure();
-    graphSession.configure();
-    subtractSession.configure();
+    ASSERT_SUCCESS(addSession.configure());
+    ASSERT_SUCCESS(graphSession.configure());
+    ASSERT_SUCCESS(subtractSession.configure());
 
     auto addBindings = addSession.createBindingSet();
     ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
@@ -1053,10 +1053,10 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSagSacSequenceWithoutLibraryCom
     Session vgfSession(context, vgfMaxpool);
     Session sagSession(context, sagMaxpool);
     Session subtractSession(context, sacSubtract);
-    addSession.configure();
-    vgfSession.configure();
-    sagSession.configure();
-    subtractSession.configure();
+    ASSERT_SUCCESS(addSession.configure());
+    ASSERT_SUCCESS(vgfSession.configure());
+    ASSERT_SUCCESS(sagSession.configure());
+    ASSERT_SUCCESS(subtractSession.configure());
 
     auto addBindings = addSession.createBindingSet();
     ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
@@ -1140,8 +1140,8 @@ TEST_F(ComposedSessionExecutionTest, RecordSagVgfSequenceWithoutLibraryCompositi
 
     Session sagSession(context, sagMaxpool);
     Session vgfSession(context, vgfMaxpool);
-    sagSession.configure();
-    vgfSession.configure();
+    ASSERT_SUCCESS(sagSession.configure());
+    ASSERT_SUCCESS(vgfSession.configure());
 
     auto sagBindings = sagSession.createBindingSet();
     ASSERT_SUCCESS(sagBindings.bindTensor(sagMaxpool.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -1216,9 +1216,9 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacBufferSequenceWithoutLibrary
     Session firstSacSession(context, firstSac);
     Session vgfSession(context, vgfAdd);
     Session secondSacSession(context, secondSac);
-    firstSacSession.configure();
-    vgfSession.configure();
-    secondSacSession.configure();
+    ASSERT_SUCCESS(firstSacSession.configure());
+    ASSERT_SUCCESS(vgfSession.configure());
+    ASSERT_SUCCESS(secondSacSession.configure());
 
     auto firstSacBindings = firstSacSession.createBindingSet();
     ASSERT_SUCCESS(firstSacBindings.bindBuffer(firstSac.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
