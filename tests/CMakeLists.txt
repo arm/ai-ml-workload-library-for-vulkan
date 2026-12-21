@@ -31,6 +31,7 @@ set(ML_WORKLOAD_LIB_TEST_SOURCES
     test_pipeline_creation.hpp
     test_internal_utils.cpp
     test_resource_requirements.hpp
+    test_result.cpp
     test_spirv_utils.hpp
     test_vulkan_fixture.hpp
     test_vulkan_resources.hpp

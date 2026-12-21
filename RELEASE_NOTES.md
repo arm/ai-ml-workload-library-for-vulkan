@@ -8,6 +8,7 @@
 
 - **Breaking API change.** Source compiler capabilities are provider-defined
   and reported through callback status results.
+- Added `Result<T>` for APIs that return a value or a failure status.
 
 ### Build, Packaging & Dependencies
 
