@@ -39,9 +39,9 @@ int main() {
         Session session(context, workload);
         session.configure();
         auto bindings = session.createBindingSet();
-        bindings.bindBuffer(workload.resource(0), {lhsBuffer.handle(), lhsBuffer.memory()});
-        bindings.bindBuffer(workload.resource(1), {rhsBuffer.handle(), rhsBuffer.memory()});
-        bindings.bindBuffer(workload.resource(2), {outputBuffer.handle(), outputBuffer.memory()});
+        checkBinding(bindings.bindBuffer(workload.resource(0), {lhsBuffer.handle(), lhsBuffer.memory()}));
+        checkBinding(bindings.bindBuffer(workload.resource(1), {rhsBuffer.handle(), rhsBuffer.memory()}));
+        checkBinding(bindings.bindBuffer(workload.resource(2), {outputBuffer.handle(), outputBuffer.memory()}));
 
         auto execution = session.prepare(bindings);
         execution.run();

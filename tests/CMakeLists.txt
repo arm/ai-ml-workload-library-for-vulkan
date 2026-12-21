@@ -33,6 +33,7 @@ set(ML_WORKLOAD_LIB_TEST_SOURCES
     test_resource_requirements.hpp
     test_result.cpp
     test_spirv_utils.hpp
+    test_status.hpp
     test_vulkan_fixture.hpp
     test_vulkan_resources.hpp
 )

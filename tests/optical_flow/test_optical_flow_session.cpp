@@ -175,11 +175,12 @@ TEST_F(OpticalFlowSession, BindsTemplateAndSearchInForwardDirection) {
     auto searchBinding = searchImage.binding();
     inputBinding.layout = vk::ImageLayout::eTransferDstOptimal;
     searchBinding.layout = vk::ImageLayout::eTransferDstOptimal;
-    bindings.bindImage(input, inputBinding);
-    bindings.bindImage(search, searchBinding);
-    bindings.bindImage(flow, flowImage.binding());
-    bindings.setOpticalFlowDispatchInfo(workload.executable(0),
-                                        {vk::DataGraphOpticalFlowExecuteFlagBitsARM::eDisableTemporalHints, 0});
+    EXPECT_EQ(bindings.bindImage(input, inputBinding), Status::Success);
+    EXPECT_EQ(bindings.bindImage(search, searchBinding), Status::Success);
+    EXPECT_EQ(bindings.bindImage(flow, flowImage.binding()), Status::Success);
+    EXPECT_EQ(bindings.setOpticalFlowDispatchInfo(
+                  workload.executable(0), {vk::DataGraphOpticalFlowExecuteFlagBitsARM::eDisableTemporalHints, 0}),
+              Status::Success);
     session.prepare(bindings).run();
 
     const auto vectors = readFlow(flowImage.handle());

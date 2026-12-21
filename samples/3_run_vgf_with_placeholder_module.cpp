@@ -83,14 +83,14 @@ RuntimeResources bindRuntimeResources(Context &context, const Workload &workload
         case ResourceKind::Tensor: {
             auto allocation = context.createTensor(resource, session.tensorTiling(resource));
             utils::clearDeviceMemory(contextView.device, allocation.memory());
-            bindings.bindTensor(resource, {allocation.handle(), allocation.memory()});
+            checkBinding(bindings.bindTensor(resource, {allocation.handle(), allocation.memory()}));
             allocations.tensors.push_back(std::move(allocation));
             break;
         }
         case ResourceKind::StorageBuffer: {
             auto allocation = context.createBuffer(resource);
             utils::clearDeviceMemory(contextView.device, allocation.memory());
-            bindings.bindBuffer(resource, {allocation.handle(), allocation.memory()});
+            checkBinding(bindings.bindBuffer(resource, {allocation.handle(), allocation.memory()}));
             allocations.buffers.push_back(std::move(allocation));
             break;
         }
@@ -100,7 +100,7 @@ RuntimeResources bindRuntimeResources(Context &context, const Workload &workload
                                          std::to_string(resource.index()));
             }
             auto allocation = context.createImage(resource, session.imageTiling(resource));
-            bindings.bindImage(resource, allocation.binding());
+            checkBinding(bindings.bindImage(resource, allocation.binding()));
             allocations.images.push_back(std::move(allocation));
             break;
         }

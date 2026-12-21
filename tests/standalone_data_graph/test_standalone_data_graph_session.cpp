@@ -6,6 +6,7 @@
 #include "test_expected_results.hpp"
 #include "test_pipeline_creation.hpp"
 #include "test_standalone_data_graph_utils.hpp"
+#include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 #include "test_vulkan_resources.hpp"
 
@@ -219,8 +220,8 @@ TEST_F(ScaledTensorSessionExecutionTest, ValidatesCallerOwnedScaledTensorBinding
                                                                    vk::TensorUsageFlagBitsARM::eTransferDst);
     const CallerOwnedScaledTensor output(context.contextView());
     auto bindings = session.createBindingSet();
-    bindings.bindTensor(workload.resource(0), {input.handle()});
-    bindings.bindTensor(workload.resource(1), {output.handle()});
+    EXPECT_EQ(bindings.bindTensor(workload.resource(0), {input.handle()}), Status::Success);
+    EXPECT_EQ(bindings.bindTensor(workload.resource(1), {output.handle()}), Status::Success);
     EXPECT_NO_THROW((void)session.prepare(bindings));
 
     hook.invalidateScale = true;
@@ -361,8 +362,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkload) {
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -396,8 +397,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, ExecutableModuleReplacementUsesW
     input.write(values);
     output.fill(0, output.numElements());
     auto bindings = session.createBindingSet();
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*input.tensor});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*output.tensor});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*input.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*output.tensor}));
     session.prepare(bindings).run();
     EXPECT_EQ(output.read(output.numElements()), expectedMaxpool(values, inputShape));
     EXPECT_TRUE(workload.executable(0).module().requiresImplementation());
@@ -424,8 +425,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithPipeline
     Session session(context, workload);
     session.configure();
     auto bindings = session.createBindingSet();
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -476,9 +477,9 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithPipeline
                   makeBoolSpecializationConstantData(isOverride ? !round : round));
         EXPECT_EQ(workload.executable(0).specializationInfo().data, makeBoolSpecializationConstantData(round));
         auto bindings = session.createBindingSet();
-        bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-        bindings.bindTensor(workload.resource(1), TensorBindingInfo{*shiftTensor.tensor});
-        bindings.bindTensor(workload.resource(2), TensorBindingInfo{*outputTensor.tensor});
+        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*shiftTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(workload.resource(2), TensorBindingInfo{*outputTensor.tensor}), Status::Success);
 
         auto execution = session.prepare(bindings);
         execution.run();
@@ -512,8 +513,10 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithRuntimeC
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{inputTensor.handle(), inputTensor.memory()});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{outputTensor.handle(), outputTensor.memory()});
+    ASSERT_SUCCESS(
+        bindings.bindTensor(workload.resource(0), TensorBindingInfo{inputTensor.handle(), inputTensor.memory()}));
+    ASSERT_SUCCESS(
+        bindings.bindTensor(workload.resource(1), TensorBindingInfo{outputTensor.handle(), outputTensor.memory()}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -559,8 +562,10 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunAddConstantInputWithRuntimeCr
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{inputTensor.handle(), inputTensor.memory()});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{outputTensor.handle(), outputTensor.memory()});
+    ASSERT_SUCCESS(
+        bindings.bindTensor(workload.resource(0), TensorBindingInfo{inputTensor.handle(), inputTensor.memory()}));
+    ASSERT_SUCCESS(
+        bindings.bindTensor(workload.resource(1), TensorBindingInfo{outputTensor.handle(), outputTensor.memory()}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -590,8 +595,10 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RecordAddConstantInputWithCaller
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor, boundMemoryInfo(inputTensor)});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor, boundMemoryInfo(outputTensor)});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0),
+                                       TensorBindingInfo{*inputTensor.tensor, boundMemoryInfo(inputTensor)}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1),
+                                       TensorBindingInfo{*outputTensor.tensor, boundMemoryInfo(outputTensor)}));
 
     auto execution = session.prepare(bindings);
     recordAndSubmitCommands(device, queue, queueFamilyIndex,
@@ -642,8 +649,10 @@ TEST_P(ScaledGraphConstantExecutionTest, RunsConv2dWithScaledWeights) {
     Session session(context, workload);
     session.configure();
     auto bindings = session.createBindingSet();
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor, boundMemoryInfo(inputTensor)});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor, boundMemoryInfo(outputTensor)});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0),
+                                       TensorBindingInfo{*inputTensor.tensor, boundMemoryInfo(inputTensor)}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1),
+                                       TensorBindingInfo{*outputTensor.tensor, boundMemoryInfo(outputTensor)}));
     auto execution = session.prepare(bindings);
     execution.run();
 
@@ -677,8 +686,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RecordDataGraphWorkload) {
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
 
     auto execution = session.prepare(bindings);
     recordAndSubmitCommands(device, queue, queueFamilyIndex,
@@ -700,8 +709,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphRepeatedDifferentInp
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
     auto execution = session.prepare(bindings);
 
     for (const auto seed : {3U, 41U, 67U, 89U, 113U}) {
@@ -726,8 +735,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RecordDataGraphRepeatedDifferent
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-    bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
     auto execution = session.prepare(bindings);
 
     const vk::raii::CommandPool commandPool(device,
@@ -767,13 +776,13 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, PrepareMultipleExecutionsFromOne
 
     auto firstBindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    firstBindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor});
-    firstBindings.bindTensor(workload.resource(1), TensorBindingInfo{*firstOutputTensor.tensor});
+    ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(1), TensorBindingInfo{*firstOutputTensor.tensor}));
     auto firstExecution = session.prepare(firstBindings);
 
     auto secondBindings = session.createBindingSet();
-    secondBindings.bindTensor(workload.resource(0), TensorBindingInfo{*secondInputTensor.tensor});
-    secondBindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor});
+    ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(0), TensorBindingInfo{*secondInputTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor}));
     auto secondExecution = session.prepare(secondBindings);
 
     firstExecution.run();
@@ -803,15 +812,15 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunTwoSessionsWithSharedCompiled
     Session firstSession(context, workload, compiledExecution);
     firstSession.configure();
     auto firstBindings = firstSession.createBindingSet();
-    firstBindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor});
-    firstBindings.bindTensor(workload.resource(1), TensorBindingInfo{*firstOutputTensor.tensor});
+    ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(1), TensorBindingInfo{*firstOutputTensor.tensor}));
     auto firstExecution = firstSession.prepare(firstBindings);
 
     Session secondSession(context, workload, compiledExecution);
     secondSession.configure();
     auto secondBindings = secondSession.createBindingSet();
-    secondBindings.bindTensor(workload.resource(0), TensorBindingInfo{*secondInputTensor.tensor});
-    secondBindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor});
+    ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(0), TensorBindingInfo{*secondInputTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor}));
     auto secondExecution = secondSession.prepare(secondBindings);
 
     firstExecution.run();
@@ -846,8 +855,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWithBorrowedConstant
         session.configure();
         auto bindings = session.createBindingSet();
         EXPECT_EQ(workload.resourceCount(), 2);
-        bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-        bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}), Status::Success);
 
         auto execution = session.prepare(bindings);
         execution.run();
@@ -887,8 +896,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWithSparseBorrowedCo
         session.configure();
         auto bindings = session.createBindingSet();
         EXPECT_EQ(workload.resourceCount(), 2);
-        bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor});
-        bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor});
+        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}), Status::Success);
 
         auto execution = session.prepare(bindings);
         execution.run();
@@ -901,6 +910,15 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWithSparseBorrowedCo
 /*******************************************************************************
  * Validation coverage
  *******************************************************************************/
+
+TEST_F(StandaloneDataGraphSessionExecutionTest, RejectsNullTensorHandle) {
+    auto workload = Workload::fromDataGraph(makeMaxpoolDescription());
+    auto context = wrappedContext();
+    Session session(context, workload);
+    session.configure();
+    auto bindings = session.createBindingSet();
+    EXPECT_EQ(bindings.bindTensor(workload.resource(0), {}), Status::InvalidArgument);
+}
 
 TEST_F(StandaloneDataGraphSessionExecutionTest, RejectsRuntimeAllocationForWrongResourceKind) {
     auto workload = Workload::fromDataGraph(makeMaxpoolDescription());

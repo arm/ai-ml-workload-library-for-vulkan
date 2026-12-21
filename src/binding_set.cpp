@@ -15,33 +15,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 
 namespace mlsdk::workloadlib {
-
-namespace {
-
-/*******************************************************************************
- * Binding validation
- *******************************************************************************/
-
-std::string bindingError(std::string_view bindingKind, std::string_view message) {
-    return std::string(bindingKind) + ": " + std::string(message);
-}
-
-void validateBindingResource(const Workload &sessionWorkload, const Workload *resourceWorkload,
-                             ResourceKind resourceKind, ResourceKind expectedKind, std::string_view bindingKind) {
-    if (resourceWorkload != &sessionWorkload) {
-        throw std::runtime_error(bindingError(bindingKind, "workload resource belongs to a different Workload"));
-    }
-    if (resourceKind != expectedKind) {
-        throw std::runtime_error(bindingError(
-            bindingKind, "workload resource kind " + std::string(detail::resourceKindName(resourceKind)) +
-                             " does not match expected " + std::string(detail::resourceKindName(expectedKind))));
-    }
-}
-
-} // namespace
 
 /*******************************************************************************
  * Lifetime
@@ -73,48 +48,88 @@ const Workload &BindingSet::workload() const {
 }
 
 /*******************************************************************************
+ * Binding validation
+ *******************************************************************************/
+
+Status BindingSet::validateViewOwner(const Workload *owner) const {
+    const auto *bindingSetState = bindingSetImpl();
+    if (bindingSetState == nullptr) {
+        return Status::InvalidState;
+    }
+    return owner == &bindingSetState->workload ? Status::Success : Status::InvalidArgument;
+}
+
+Status BindingSet::validateResourceIndex(const Workload *owner, uint32_t index) const {
+    if (const auto status = validateViewOwner(owner); status != Status::Success) {
+        return status;
+    }
+    return index < workloadImpl(bindingSetImpl()->workload).resources.size() ? Status::Success : Status::OutOfRange;
+}
+
+Status BindingSet::validateBindingResource(ResourceView resource, ResourceKind expectedKind) const {
+    if (const auto status = validateResourceIndex(resource.workload_, resource.resourceIndex_);
+        status != Status::Success) {
+        return status;
+    }
+    const auto descriptorType =
+        workloadImpl(bindingSetImpl()->workload).resources[resource.resourceIndex_].descriptorType;
+    if (!descriptorType || detail::resourceKind(*descriptorType) != expectedKind) {
+        return Status::InvalidArgument;
+    }
+    return Status::Success;
+}
+
+Status BindingSet::validateExecutable(ExecutableView executable) const {
+    if (const auto status = validateViewOwner(executable.workload_); status != Status::Success) {
+        return status;
+    }
+    const auto &states = bindingSetImpl()->session.sessionImpl().executableStates;
+    return executable.index_ < states.size() ? Status::Success : Status::OutOfRange;
+}
+
+/*******************************************************************************
  * Resource binding
  *******************************************************************************/
 
-void BindingSet::bindTensor(ResourceView resource, TensorBindingInfo bindingInfo) {
-    auto *bindingSetState = bindingSetImpl();
-    if (bindingSetState == nullptr) {
-        throw std::runtime_error(bindingError("TensorBindingInfo", "invalid BindingSet"));
+Status BindingSet::bindTensor(ResourceView resource, TensorBindingInfo bindingInfo) {
+    if (const auto status = validateBindingResource(resource, ResourceKind::Tensor); status != Status::Success) {
+        return status;
     }
-    validateBindingResource(bindingSetState->workload, resource.workload_, resource.requirements().kind(),
-                            ResourceKind::Tensor, "TensorBindingInfo");
-    bindingSetState->tensorBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
+    if (bindingInfo.tensor == nullptr) {
+        return Status::InvalidArgument;
+    }
+    bindingSetImpl()->tensorBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
+    return Status::Success;
 }
 
-void BindingSet::bindBuffer(ResourceView resource, BufferBindingInfo bindingInfo) {
-    auto *bindingSetState = bindingSetImpl();
-    if (bindingSetState == nullptr) {
-        throw std::runtime_error(bindingError("BufferBindingInfo", "invalid BindingSet"));
+Status BindingSet::bindBuffer(ResourceView resource, BufferBindingInfo bindingInfo) {
+    if (const auto status = validateBindingResource(resource, ResourceKind::StorageBuffer); status != Status::Success) {
+        return status;
     }
-    validateBindingResource(bindingSetState->workload, resource.workload_, resource.requirements().kind(),
-                            ResourceKind::StorageBuffer, "BufferBindingInfo");
-    bindingSetState->bufferBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
+    if (bindingInfo.buffer == nullptr) {
+        return Status::InvalidArgument;
+    }
+    bindingSetImpl()->bufferBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
+    return Status::Success;
 }
 
-void BindingSet::bindImage(ResourceView resource, ImageBindingInfo bindingInfo) {
-    auto *bindingSetState = bindingSetImpl();
-    if (bindingSetState == nullptr) {
-        throw std::runtime_error(bindingError("ImageBindingInfo", "invalid BindingSet"));
+Status BindingSet::bindImage(ResourceView resource, ImageBindingInfo bindingInfo) {
+    if (const auto status = validateBindingResource(resource, ResourceKind::Image); status != Status::Success) {
+        return status;
     }
-    validateBindingResource(bindingSetState->workload, resource.workload_, resource.requirements().kind(),
-                            ResourceKind::Image, "ImageBindingInfo");
 
-    if (bindingInfo.imageView == nullptr) {
-        throw std::runtime_error("ImageBindingInfo must provide an image view");
+    if (bindingInfo.image == nullptr || bindingInfo.imageView == nullptr) {
+        return Status::InvalidArgument;
     }
 
     // Descriptor requirements
-    const auto requirements = resource.requirements().asImage();
+    const auto &reqsView = resource.requirements();
+    const auto requirements = reqsView.asImage();
     if (requirements.requiresSamplerBinding() && bindingInfo.sampler == nullptr) {
-        throw std::runtime_error("ImageBindingInfo must provide a sampler for this workload resource");
+        return Status::InvalidArgument;
     }
     if (!requirements.requiresSamplerBinding() && bindingInfo.sampler != nullptr) {
-        throw std::runtime_error("ImageBindingInfo must not provide a sampler for this workload resource");
+        return Status::InvalidArgument;
     }
     const auto range = bindingInfo.subresourceRange;
     constexpr auto maxUint32Value = std::numeric_limits<uint32_t>::max();
@@ -122,95 +137,93 @@ void BindingSet::bindImage(ResourceView resource, ImageBindingInfo bindingInfo) 
         range.levelCount == VK_REMAINING_MIP_LEVELS || range.layerCount == VK_REMAINING_ARRAY_LAYERS ||
         range.baseMipLevel > (maxUint32Value - range.levelCount) ||
         range.baseArrayLayer > (maxUint32Value - range.layerCount)) {
-        throw std::runtime_error("Image subresource range requires explicit aspects and finite, nonempty ranges");
+        return Status::InvalidArgument;
     }
-    detail::validateImageSubresourceAspects(resource.requirements().format(), resource.requirements().descriptorType(),
-                                            range.aspectMask);
+    if (const auto status =
+            detail::validateImageSubresourceAspects(reqsView.format(), reqsView.descriptorType(), range.aspectMask);
+        status != Status::Success) {
+        return status;
+    }
 
+    auto &bindingSetState = *bindingSetImpl();
     const auto &metadata =
-        detail::imageMetadata(workloadImpl(bindingSetState->workload).resources.at(resource.resourceIndex_));
+        detail::imageMetadata(workloadImpl(bindingSetState.workload).resources.at(resource.resourceIndex_));
     if (metadata.opticalFlowRole && (range.levelCount != 1 || range.layerCount != 1)) {
-        throw std::runtime_error("Optical-flow bindings require one mip level and one array layer");
+        return Status::InvalidArgument;
     }
 
-    bindingSetState->imageBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
+    bindingSetState.imageBindingsByResourceIndex[resource.resourceIndex_] = bindingInfo;
+    return Status::Success;
 }
 
-void BindingSet::setAliasPeerOffset(AliasPeerView peer, vk::DeviceSize byteOffset) {
-    auto *bindingSetState = bindingSetImpl();
-    if (bindingSetState == nullptr) {
-        throw std::runtime_error(bindingError("AliasPeerOffset", "invalid BindingSet"));
+Status BindingSet::setAliasPeerOffset(AliasPeerView peer, vk::DeviceSize byteOffset) {
+    if (const auto status = validateResourceIndex(peer.workload_, peer.resourceIndex_); status != Status::Success) {
+        return status;
     }
-    if (peer.workload_ != &bindingSetState->workload) {
-        throw std::runtime_error("AliasPeerView belongs to a different Workload");
-    }
-    const auto &resource = workloadImpl(bindingSetState->workload).resources.at(peer.resourceIndex_);
+    auto &bindingSetState = *bindingSetImpl();
+    const auto &resource = workloadImpl(bindingSetState.workload).resources[peer.resourceIndex_];
     if (resource.role != detail::Resource::Role::Intermediate || !resource.aliasGroupId.has_value()) {
-        throw std::runtime_error("Alias peer offset requires an aliased intermediate resource");
+        return Status::InvalidArgument;
     }
-    bindingSetState->aliasPeerOffsetsByResourceIndex.insert_or_assign(peer.resourceIndex_, byteOffset);
+    bindingSetState.aliasPeerOffsetsByResourceIndex.insert_or_assign(peer.resourceIndex_, byteOffset);
+    return Status::Success;
 }
 
 /*******************************************************************************
- * Push constants
+ * Executable binding
  *******************************************************************************/
 
-void BindingSet::validateExecutable(ExecutableView executable) const {
-    const auto *bindingSetState = bindingSetImpl();
-    if (bindingSetState == nullptr) {
-        throw std::runtime_error(bindingError("Executable binding", "invalid BindingSet"));
+Status BindingSet::setOpticalFlowDispatchInfo(ExecutableView executable, OpticalFlowDispatchInfo info) {
+    if (const auto status = validateExecutable(executable); status != Status::Success) {
+        return status;
     }
-    if (executable.workload_ != &bindingSetState->workload) {
-        throw std::runtime_error(bindingError("Executable binding", "executable belongs to a different Workload"));
-    }
-    if (executable.index_ >= bindingSetState->session.sessionImpl().executableStates.size()) {
-        throw std::runtime_error(bindingError("Executable binding", "invalid executable index"));
-    }
-}
-
-void BindingSet::setOpticalFlowDispatchInfo(ExecutableView executable, OpticalFlowDispatchInfo info) {
-    validateExecutable(executable);
-    const auto &flow = workloadImpl(workload()).executables.at(executable.index_).opticalFlow;
+    auto &bindingSetState = *bindingSetImpl();
+    const auto &flow = workloadImpl(bindingSetState.workload).executables.at(executable.index_).opticalFlow;
     if (!flow) {
-        throw std::runtime_error("Optical-flow dispatch parameters require an optical-flow executable");
+        return Status::InvalidArgument;
     }
     constexpr auto knownBits =
         static_cast<uint32_t>(vk::FlagTraits<vk::DataGraphOpticalFlowExecuteFlagBitsARM>::allFlags);
     if ((static_cast<uint32_t>(info.flags) & ~knownBits) != 0) {
-        throw std::runtime_error("Unknown optical-flow execute flags");
+        return Status::InvalidArgument;
     }
     if (info.meanFlowL1NormHint > std::max(flow->width, flow->height)) {
-        throw std::runtime_error("Optical-flow mean flow hint exceeds the input dimensions");
+        return Status::InvalidArgument;
     }
-    auto &bindingSetState = *bindingSetImpl();
     bindingSetState.opticalFlowDispatchByExecutableIndex.insert_or_assign(executable.index_, info);
+    return Status::Success;
 }
 
-void BindingSet::bindPushConstants(ExecutableView executable, ArrayView<const std::byte> data) {
-    validateExecutable(executable);
+Status BindingSet::bindPushConstants(ExecutableView executable, ArrayView<const std::byte> data) {
+    if (const auto status = validateExecutable(executable); status != Status::Success) {
+        return status;
+    }
     auto &bindingSetState = *bindingSetImpl();
     if (!data.empty() && data.data() == nullptr) {
-        throw std::runtime_error("Push constant payload is null");
+        return Status::InvalidArgument;
     }
 
     const auto &compiledExecutable =
         bindingSetState.session.sessionImpl().executableStates[executable.index_].compiledExecutable.get();
     const auto requiredSize = compiledExecutable.requiredPushConstantSize();
     if (data.size() > requiredSize || data.size() % 4 != 0) {
-        throw std::runtime_error("Push constant payload size does not match executable requirements");
+        return Status::InvalidArgument;
     }
 
     if (data.empty()) {
         // Keep an explicit empty entry: absence remains an error at prepare().
         bindingSetState.pushConstantsByExecutableIndex[executable.index_].clear();
-        return;
+        return Status::Success;
     }
 
     bindingSetState.pushConstantsByExecutableIndex[executable.index_].assign(data.begin(), data.end());
+    return Status::Success;
 }
 
 std::vector<std::byte> BindingSet::pushConstants(ExecutableView executable) const {
-    validateExecutable(executable);
+    if (const auto status = validateExecutable(executable); status != Status::Success) {
+        throw std::runtime_error(std::string(statusMessage(status)));
+    }
     const auto &payloads = bindingSetImpl()->pushConstantsByExecutableIndex;
     const auto payload = payloads.find(executable.index_);
     return payload == payloads.end() ? std::vector<std::byte>{} : payload->second;

@@ -21,6 +21,8 @@
   results and diagnostics. The callback receives the module language and can
   compile both GLSL and HLSL source within one session.
 - Made execution samples self-contained with embedded SPIR-V™ shader code.
+- BindingSet updates return `Status` for validation failures. Check the result
+  before preparing execution.
 
 ## Version 0.12.0 – *Experimental MXFP & Executable Runtime Controls*
 

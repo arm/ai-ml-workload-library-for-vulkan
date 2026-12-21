@@ -141,7 +141,10 @@ vk::ImageSubresourceRange detail::Resource::requiredImageSubresourceRange() cons
                                         : formatAspects;
         subresourceRange = {defaultAspects, 0, 1, 0, 1};
     }
-    detail::validateImageSubresourceAspects(format, *descriptorType, subresourceRange.aspectMask);
+    if (detail::validateImageSubresourceAspects(format, *descriptorType, subresourceRange.aspectMask) !=
+        Status::Success) {
+        throw std::runtime_error("Invalid image subresource aspects for the workload format or descriptor type");
+    }
     return subresourceRange;
 }
 

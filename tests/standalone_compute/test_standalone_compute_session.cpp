@@ -5,6 +5,7 @@
 #include "test_expected_results.hpp"
 #include "test_source_compiler.hpp"
 #include "test_standalone_compute_utils.hpp"
+#include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 #include "test_vulkan_resources.hpp"
 
@@ -108,9 +109,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkload) {
     auto bindings = session.createBindingSet();
     EXPECT_EQ(&bindings.workload(), &workload);
     ASSERT_EQ(workload.resourceCount(), 3);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -128,9 +129,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, ImageBindingRangesAreValidated) {
     const auto defaultRange = imageResource.requirements().asImage().requiredSubresourceRange();
     const Image image(physicalDevice, device);
     ImageBindingInfo input{*image.image, {}, *image.imageView, {}, std::nullopt, defaultRange};
-    EXPECT_NO_THROW(bindings.bindImage(imageResource, input));
+    EXPECT_EQ(bindings.bindImage(imageResource, input), Status::Success);
+    constexpr vk::ImageAspectFlags unknownAspect{1u << 31};
     for (const auto invalid : {
              vk::ImageSubresourceRange({}, 0, 1, 0, 1),
+             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor | unknownAspect, 0, 1, 0, 1),
              vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eDepth, 0, 1, 0, 1),
              vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 0, 0, 1),
              vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 0),
@@ -140,10 +143,10 @@ TEST_F(StandaloneComputeSessionExecutionTest, ImageBindingRangesAreValidated) {
              vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, UINT32_MAX, 2),
          }) {
         input.subresourceRange = invalid;
-        EXPECT_THROW(bindings.bindImage(imageResource, input), std::runtime_error);
+        EXPECT_EQ(bindings.bindImage(imageResource, input), Status::InvalidArgument);
     }
     input.subresourceRange = defaultRange;
-    EXPECT_NO_THROW(bindings.bindImage(imageResource, input));
+    EXPECT_EQ(bindings.bindImage(imageResource, input), Status::Success);
     EXPECT_EQ(imageResource.requirements().asImage().requiredSubresourceRange(), defaultRange);
 }
 
@@ -155,21 +158,25 @@ TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsOverlappingImageBind
     auto bindings = session.createBindingSet();
     const Buffer buffer(physicalDevice, device, 10 * sizeof(int32_t));
     for (uint32_t index = 0; index < 3; ++index) {
-        bindings.bindBuffer(workload.resource(index), {*buffer.buffer});
+        EXPECT_EQ(bindings.bindBuffer(workload.resource(index), {*buffer.buffer}), Status::Success);
     }
     const Image image(physicalDevice, device, vk::ImageUsageFlagBits::eSampled, {4, 4, 1}, vk::Format::eR8G8B8A8Snorm,
                       3);
     const vk::ImageSubresourceRange firstRange(vk::ImageAspectFlagBits::eColor, 0, 2, 0, 1);
     const vk::raii::ImageView firstView(
         device, {{}, *image.image, vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Snorm, {}, firstRange});
-    bindings.bindImage(workload.resource(3), {*image.image, {}, *firstView, {}, vk::ImageLayout::eGeneral, firstRange});
+    EXPECT_EQ(bindings.bindImage(workload.resource(3),
+                                 {*image.image, {}, *firstView, {}, vk::ImageLayout::eGeneral, firstRange}),
+              Status::Success);
     const auto sampler = makeNearestSampler(device);
     for (const auto range : {firstRange, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 1, 2, 0, 1),
                              vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 2, 1, 0, 1)}) {
         SCOPED_TRACE(range.baseMipLevel);
         const vk::raii::ImageView view(
             device, {{}, *image.image, vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Snorm, {}, range});
-        bindings.bindImage(workload.resource(4), {*image.image, {}, *view, *sampler, vk::ImageLayout::eGeneral, range});
+        EXPECT_EQ(bindings.bindImage(workload.resource(4),
+                                     {*image.image, {}, *view, *sampler, vk::ImageLayout::eGeneral, range}),
+                  Status::Success);
         if (range.baseMipLevel == 1) {
             EXPECT_THROW((void)session.prepare(bindings), std::runtime_error);
         } else {
@@ -198,9 +205,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsRep
     rhs.write(std::vector<int32_t>(elements, 4));
     output.write(std::vector<int32_t>(elements, 0));
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*lhs.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*rhs.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*output.buffer});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*lhs.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*rhs.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*output.buffer}));
     session.prepare(bindings).run();
     EXPECT_EQ(output.read(elements), std::vector<int32_t>(elements, 5));
     EXPECT_EQ(workload.executable(0).module().codeKind(), ModuleCodeKind::Spirv);
@@ -248,9 +255,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntr
         rhs.write(std::vector<int32_t>(elements, 4));
         output.write(std::vector<int32_t>(elements, 0));
         auto bindings = session.createBindingSet();
-        bindings.bindBuffer(workload.resource(0), {*lhs.buffer});
-        bindings.bindBuffer(workload.resource(1), {*rhs.buffer});
-        bindings.bindBuffer(workload.resource(2), {*output.buffer});
+        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), {*lhs.buffer}));
+        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), {*rhs.buffer}));
+        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), {*output.buffer}));
         session.prepare(bindings).run();
         EXPECT_EQ(output.read(elements), std::vector<int32_t>(elements, 13));
     }
@@ -344,9 +351,9 @@ TEST_P(SourceComputeSessionExecutionTest, RunsCompilerOutput) {
     EXPECT_EQ(state.calls, 1u);
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -396,10 +403,12 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRuntim
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{firstInputBuffer.handle(), firstInputBuffer.memory()});
-    bindings.bindBuffer(workload.resource(1),
-                        BufferBindingInfo{secondInputBuffer.handle(), secondInputBuffer.memory()});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{outputBuffer.handle(), outputBuffer.memory()});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0),
+                                       BufferBindingInfo{firstInputBuffer.handle(), firstInputBuffer.memory()}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1),
+                                       BufferBindingInfo{secondInputBuffer.handle(), secondInputBuffer.memory()}));
+    ASSERT_SUCCESS(
+        bindings.bindBuffer(workload.resource(2), BufferBindingInfo{outputBuffer.handle(), outputBuffer.memory()}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -480,11 +489,12 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWithPushAndSpe
         session.configure();
         auto bindings = session.createBindingSet();
         ASSERT_EQ(workload.resourceCount(), 3);
-        bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-        bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-        bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
-        bindings.bindPushConstants(workload.executable(0),
-                                   {reinterpret_cast<const std::byte *>(&pushAdd), sizeof(pushAdd)});
+        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
+        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+        EXPECT_EQ(bindings.bindPushConstants(workload.executable(0),
+                                             {reinterpret_cast<const std::byte *>(&pushAdd), sizeof(pushAdd)}),
+                  Status::Success);
 
         auto execution = session.prepare(bindings);
         execution.run();
@@ -551,14 +561,14 @@ TEST_F(StandaloneComputeSessionExecutionTest, PushConstantSizeOverridesReplaceLa
 
     const Buffer output(physicalDevice, device, sizeof(int32_t));
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), {*output.buffer});
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), {*output.buffer}), Status::Success);
     const std::array<int32_t, 2> payload = {23, 99};
     const auto oversizedPayload = bytesOf(std::array<int32_t, 3>{});
-    EXPECT_THROW(bindings.bindPushConstants(step, {oversizedPayload.data(), oversizedPayload.size()}),
-                 std::runtime_error);
+    EXPECT_EQ(bindings.bindPushConstants(step, {oversizedPayload.data(), oversizedPayload.size()}),
+              Status::InvalidArgument);
 
     const auto payloadBytes = bytesOf(payload);
-    bindings.bindPushConstants(step, {payloadBytes.data(), payloadBytes.size()});
+    EXPECT_EQ(bindings.bindPushConstants(step, {payloadBytes.data(), payloadBytes.size()}), Status::Success);
     session.prepare(bindings).run();
     EXPECT_EQ(output.read(1), std::vector<int32_t>{23});
 }
@@ -589,14 +599,14 @@ TEST_F(StandaloneComputeSessionExecutionTest, CopiesPushConstantsOnBindAndInspec
 
     const auto original = bytesOf(int32_t{23});
     auto payload = original;
-    bindings.bindPushConstants(executable, {payload.data(), payload.size()});
+    EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), Status::Success);
     payload[0] ^= std::byte{0xff};
     EXPECT_EQ(bindings.pushConstants(executable), original);
 
     auto inspected = bindings.pushConstants(executable);
     inspected[0] ^= std::byte{0xff};
     EXPECT_EQ(bindings.pushConstants(executable), original);
-    bindings.bindPushConstants(executable, {inspected.data(), inspected.size()});
+    EXPECT_EQ(bindings.bindPushConstants(executable, {inspected.data(), inspected.size()}), Status::Success);
     EXPECT_EQ(bindings.pushConstants(executable), inspected);
 }
 
@@ -609,24 +619,27 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsInvalidPushConstants) {
     auto bindings = session.createBindingSet();
     const auto executable = workload.executable(0);
     const auto payload = bytesOf(int32_t{23});
-    bindings.bindPushConstants(executable, {payload.data(), payload.size()});
+    EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), Status::Success);
 
-    EXPECT_THROW(bindings.bindPushConstants(executable, {nullptr, payload.size()}), std::runtime_error);
-    EXPECT_THROW(bindings.bindPushConstants(executable, {payload.data(), payload.size() - 1}), std::runtime_error);
+    EXPECT_EQ(bindings.bindPushConstants(executable, {nullptr, payload.size()}), Status::InvalidArgument);
+    EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size() - 1}), Status::InvalidArgument);
     const std::array<std::byte, 8> oversizedPayload{};
-    EXPECT_THROW(bindings.bindPushConstants(executable, {oversizedPayload.data(), oversizedPayload.size()}),
-                 std::runtime_error);
-    EXPECT_THROW(bindings.bindPushConstants(foreignWorkload.executable(0), {payload.data(), payload.size()}),
-                 std::runtime_error);
+    EXPECT_EQ(bindings.bindPushConstants(executable, {oversizedPayload.data(), oversizedPayload.size()}),
+              Status::InvalidArgument);
+    EXPECT_EQ(bindings.bindPushConstants(foreignWorkload.executable(0), {payload.data(), payload.size()}),
+              Status::InvalidArgument);
     EXPECT_THROW(bindings.pushConstants(foreignWorkload.executable(0)), std::runtime_error);
     // Iterators carry an unchecked index; binding APIs must reject a past-the-end view.
     const auto invalid = *workload.executables().end();
-    EXPECT_THROW(bindings.bindPushConstants(invalid, {payload.data(), payload.size()}), std::runtime_error);
+    EXPECT_EQ(bindings.bindPushConstants(invalid, {payload.data(), payload.size()}), Status::OutOfRange);
     EXPECT_THROW(bindings.pushConstants(invalid), std::runtime_error);
     EXPECT_EQ(bindings.pushConstants(executable), payload);
 
     auto movedBindings = std::move(bindings);
     EXPECT_EQ(movedBindings.pushConstants(executable), payload);
+    // This accessor explicitly supports detecting a moved-from binding set.
+    // NOLINTNEXTLINE(bugprone-use-after-move)
+    EXPECT_EQ(bindings.bindPushConstants(executable, {}), Status::InvalidState);
     EXPECT_EQ(&movedBindings.workload(), &workload);
     // This accessor explicitly supports detecting a moved-from binding set.
     // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
@@ -640,11 +653,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, RequiresPushConstantsAtPrepare) {
     Session session(context, workload);
     session.configure();
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*output.buffer});
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*output.buffer}), Status::Success);
     EXPECT_THROW(session.prepare(bindings), std::runtime_error);
 
     const auto payload = bytesOf(int32_t{23});
-    bindings.bindPushConstants(workload.executable(0), {payload.data(), payload.size()});
+    EXPECT_EQ(bindings.bindPushConstants(workload.executable(0), {payload.data(), payload.size()}), Status::Success);
     auto execution = session.prepare(bindings);
     execution.run();
     EXPECT_EQ(output.read(1), std::vector<int32_t>{23});
@@ -660,17 +673,17 @@ TEST_F(StandaloneComputeSessionExecutionTest, PartialPushConstantsCopyAndSnapsho
     const auto executable = workload.executable(0);
     const Buffer output(physicalDevice, device, sizeof(int32_t));
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*output.buffer});
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*output.buffer}), Status::Success);
     std::vector<std::byte> payload(28);
     const int32_t first = 23;
     std::memcpy(payload.data(), &first, sizeof(first));
-    bindings.bindPushConstants(executable, {payload.data(), payload.size()});
+    EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), Status::Success);
     const auto original = payload;
     const int32_t second = 47;
     std::memcpy(payload.data(), &second, sizeof(second));
     EXPECT_EQ(bindings.pushConstants(executable), original);
     auto firstExecution = session.prepare(bindings);
-    bindings.bindPushConstants(executable, {payload.data(), payload.size()});
+    EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), Status::Success);
     auto secondExecution = session.prepare(bindings);
     secondExecution.run();
     EXPECT_EQ(output.read(1), std::vector<int32_t>{47});
@@ -690,13 +703,14 @@ TEST_F(StandaloneComputeSessionExecutionTest, PartialPushConstantsAndEmptyUpdate
     const vk::PushConstantRange range(vk::ShaderStageFlagBits::eCompute, 0, 8);
     const vk::raii::PipelineLayout compatibleLayout(device, vk::PipelineLayoutCreateInfo({}, {}, range));
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*output.buffer});
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*output.buffer}), Status::Success);
     const auto payload = bytesOf(int32_t{41});
     for (const bool empty : {false, true}) {
         SCOPED_TRACE(empty);
-        bindings.bindPushConstants(workload.executable(0),
-                                   empty ? ArrayView<const std::byte>{}
-                                         : ArrayView<const std::byte>{payload.data(), payload.size()});
+        EXPECT_EQ(bindings.bindPushConstants(workload.executable(0),
+                                             empty ? ArrayView<const std::byte>{}
+                                                   : ArrayView<const std::byte>{payload.data(), payload.size()}),
+                  Status::Success);
         auto execution = session.prepare(bindings);
         // The shader reads the second word. A partial update of the first word,
         // or no update, must preserve that caller-established second word.
@@ -731,9 +745,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, AcceptsEmptyPushConstantsWithoutRa
         EXPECT_EQ(executable.pushConstantSize(), zeroOverride ? 4u : 0u);
         auto bindings = session.createBindingSet();
         const auto payload = bytesOf(int32_t{23});
-        EXPECT_NO_THROW(bindings.bindPushConstants(executable, {nullptr, 0}));
-        EXPECT_NO_THROW(bindings.bindPushConstants(executable, {payload.data(), 0}));
-        EXPECT_THROW(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), std::runtime_error);
+        EXPECT_EQ(bindings.bindPushConstants(executable, {nullptr, 0}), Status::Success);
+        EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), 0}), Status::Success);
+        EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), Status::InvalidArgument);
         EXPECT_TRUE(bindings.pushConstants(executable).empty());
 
         const std::vector<int32_t> firstInput(10, 2);
@@ -743,9 +757,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, AcceptsEmptyPushConstantsWithoutRa
         const Buffer outputBuffer(physicalDevice, device, 10 * sizeof(int32_t));
         firstInputBuffer.write(firstInput);
         secondInputBuffer.write(secondInput);
-        bindings.bindBuffer(workload.resource(0), {*firstInputBuffer.buffer});
-        bindings.bindBuffer(workload.resource(1), {*secondInputBuffer.buffer});
-        bindings.bindBuffer(workload.resource(2), {*outputBuffer.buffer});
+        EXPECT_EQ(bindings.bindBuffer(workload.resource(0), {*firstInputBuffer.buffer}), Status::Success);
+        EXPECT_EQ(bindings.bindBuffer(workload.resource(1), {*secondInputBuffer.buffer}), Status::Success);
+        EXPECT_EQ(bindings.bindBuffer(workload.resource(2), {*outputBuffer.buffer}), Status::Success);
         session.prepare(bindings).run();
         EXPECT_EQ(outputBuffer.read(10), addVectors(firstInput, secondInput));
     }
@@ -766,9 +780,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderRepeatedDifferentI
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     for (int32_t run = 0; run < 5; ++run) {
@@ -815,9 +829,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRepeat
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 5);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}), Status::Success);
 
     const vk::SamplerCreateInfo samplerCreateInfo({}, vk::Filter::eNearest, vk::Filter::eNearest,
                                                   vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eClampToEdge,
@@ -831,8 +845,8 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRepeat
     imageBindingInfo.sampler = *sampler;
     imageBindingInfo.subresourceRange = imageRequirements.requiredSubresourceRange();
     imageBindingInfo.layout = vk::ImageLayout::eUndefined;
-    bindings.bindImage(workload.resource(3), imageBindingInfo);
-    bindings.bindImage(workload.resource(4), imageBindingInfo);
+    EXPECT_EQ(bindings.bindImage(workload.resource(3), imageBindingInfo), Status::Success);
+    EXPECT_EQ(bindings.bindImage(workload.resource(4), imageBindingInfo), Status::Success);
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -840,7 +854,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRepeat
     EXPECT_EQ(outputBuffer.read(elements), expected);
 
     imageBindingInfo.layout = vk::ImageLayout::eGeneral;
-    bindings.bindImage(workload.resource(4), imageBindingInfo);
+    EXPECT_EQ(bindings.bindImage(workload.resource(4), imageBindingInfo), Status::Success);
     EXPECT_THROW(session.prepare(bindings), std::runtime_error);
 }
 
@@ -867,9 +881,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RecordComputeShaderWorkload) {
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     recordAndSubmitCommands(device, queue, queueFamilyIndex,
@@ -900,9 +914,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWithMovedBindingSe
     Session session(context, workload);
     session.configure();
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer});
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto movedBindings(std::move(bindings));
     auto assignedBindings = std::move(movedBindings);
@@ -947,16 +961,16 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunTwoSessionsWithSharedCompiledEx
 
     firstSession.configure();
     auto firstBindings = firstSession.createBindingSet();
-    firstBindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstLhsBuffer.buffer});
-    firstBindings.bindBuffer(workload.resource(1), BufferBindingInfo{*firstRhsBuffer.buffer});
-    firstBindings.bindBuffer(workload.resource(2), BufferBindingInfo{*firstOutputBuffer.buffer});
+    ASSERT_SUCCESS(firstBindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstLhsBuffer.buffer}));
+    ASSERT_SUCCESS(firstBindings.bindBuffer(workload.resource(1), BufferBindingInfo{*firstRhsBuffer.buffer}));
+    ASSERT_SUCCESS(firstBindings.bindBuffer(workload.resource(2), BufferBindingInfo{*firstOutputBuffer.buffer}));
     auto firstExecution = firstSession.prepare(firstBindings);
 
     secondSession.configure();
     auto secondBindings = secondSession.createBindingSet();
-    secondBindings.bindBuffer(workload.resource(0), BufferBindingInfo{*secondLhsBuffer.buffer});
-    secondBindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondRhsBuffer.buffer});
-    secondBindings.bindBuffer(workload.resource(2), BufferBindingInfo{*secondOutputBuffer.buffer});
+    ASSERT_SUCCESS(secondBindings.bindBuffer(workload.resource(0), BufferBindingInfo{*secondLhsBuffer.buffer}));
+    ASSERT_SUCCESS(secondBindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondRhsBuffer.buffer}));
+    ASSERT_SUCCESS(secondBindings.bindBuffer(workload.resource(2), BufferBindingInfo{*secondOutputBuffer.buffer}));
     auto secondExecution = secondSession.prepare(secondBindings);
 
     firstExecution.run();
@@ -1016,9 +1030,25 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsMismatchedBindingResourceKi
     session.configure();
     auto bindings = session.createBindingSet();
 
-    EXPECT_THROW(bindings.bindTensor(workload.resource(0), TensorBindingInfo{nullptr}), std::runtime_error);
-    EXPECT_THROW(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{nullptr}), std::runtime_error);
-    EXPECT_THROW(bindings.bindImage(workload.resource(0), {}), std::runtime_error);
+    EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{nullptr}), Status::InvalidArgument);
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{nullptr}), Status::InvalidArgument);
+    EXPECT_EQ(bindings.bindImage(workload.resource(0), {}), Status::InvalidArgument);
+}
+
+TEST_F(StandaloneComputeSessionExecutionTest, RejectsNullBufferAndImageHandles) {
+    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto context = wrappedContext();
+    Session session(context, workload);
+    session.configure();
+    auto bindings = session.createBindingSet();
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), {}), Status::InvalidArgument);
+
+    const auto resource = workload.resource(3);
+    auto image = context.createImage(resource, session.imageTiling(resource));
+    auto input = image.binding();
+    ASSERT_SUCCESS(bindings.bindImage(resource, input));
+    input.image = nullptr;
+    EXPECT_EQ(bindings.bindImage(resource, input), Status::InvalidArgument);
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsMissingBindings) {
@@ -1034,8 +1064,8 @@ TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsMissingBindings) {
     Session session(context, workload);
     session.configure();
     auto bindings = session.createBindingSet();
-    bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer});
-    bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer});
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}), Status::Success);
 
     EXPECT_THROW((void)session.prepare(bindings), std::runtime_error);
 }
@@ -1054,8 +1084,8 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsImageSamplerPolicyViolation
 
     auto runtimeSamplerBinding = runtimeSamplerImage.binding();
     runtimeSamplerBinding.sampler = *sampler;
-    EXPECT_THROW(bindings.bindImage(workload.resource(3), runtimeSamplerBinding), std::runtime_error);
+    EXPECT_EQ(bindings.bindImage(workload.resource(3), runtimeSamplerBinding), Status::InvalidArgument);
 
     auto callerSamplerBinding = callerSamplerImage.binding();
-    EXPECT_THROW(bindings.bindImage(workload.resource(4), callerSamplerBinding), std::runtime_error);
+    EXPECT_EQ(bindings.bindImage(workload.resource(4), callerSamplerBinding), Status::InvalidArgument);
 }

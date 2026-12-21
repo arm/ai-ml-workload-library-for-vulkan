@@ -307,20 +307,23 @@ vk::ImageAspectFlags imageAspectMask(vk::Format format) {
     }
 }
 
-void validateImageSubresourceAspects(vk::Format format, vk::DescriptorType descriptorType,
-                                     vk::ImageAspectFlags aspects) {
+Status validateImageSubresourceAspects(vk::Format format, vk::DescriptorType descriptorType,
+                                       vk::ImageAspectFlags aspects) {
     const auto formatAspects = imageAspectMask(format);
     const auto planeCount = vk::planeCount(format);
     const auto isValidPlaneAspect = (planeCount > 1 && (aspects == vk::ImageAspectFlagBits::ePlane0 ||
                                                         aspects == vk::ImageAspectFlagBits::ePlane1)) ||
                                     (planeCount > 2 && aspects == vk::ImageAspectFlagBits::ePlane2);
-    if ((aspects & ~formatAspects) && !isValidPlaneAspect) {
-        throw std::runtime_error("Image subresource aspects do not match its format");
+    // Vulkan-Hpp complements only known flags. Check the raw mask to reject unknown bits too.
+    const auto unsupportedAspects = static_cast<uint32_t>(aspects) & ~static_cast<uint32_t>(formatAspects);
+    if (unsupportedAspects != 0 && !isValidPlaneAspect) {
+        return Status::InvalidArgument;
     }
     if (descriptorType == vk::DescriptorType::eCombinedImageSampler &&
         aspects == (vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil)) {
-        throw std::runtime_error("Sampled depth/stencil images must select one aspect");
+        return Status::InvalidArgument;
     }
+    return Status::Success;
 }
 
 vk::ImageViewType imageViewType(vk::ImageType imageType) {
