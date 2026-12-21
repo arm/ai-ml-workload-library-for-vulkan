@@ -17,6 +17,10 @@ outside its scope.
 
    Sessions retain shared compiled state and borrow their public dependencies.
 
+.. contents:: On this page
+   :local:
+   :depth: 2
+
 Terms and responsibilities
 --------------------------
 
@@ -65,9 +69,17 @@ Design choices
   synchronously or record for their own submission. Borrowing does not remove
   external synchronization or GPU-completion obligations.
 
-.. contents:: On this page
-   :local:
-   :depth: 2
+Object construction and address stability
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Views and dependent objects can hold references to their owner. Moving the
+owner would leave those references pointing to the original object.
+
+For types that require a stable address, ``Result<T>`` constructs the value in
+place. The type grants its ``Result<T>`` specialization access to a private
+move constructor. This lets the caller transfer the value once to its final
+location before creating views or dependent objects. Callers cannot then
+move the object directly.
 
 Workloads and execution stages
 ------------------------------

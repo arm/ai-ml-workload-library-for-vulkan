@@ -210,6 +210,7 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/compiled_execution.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/context.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/prepared_execution.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/result.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/source_compiler.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/status.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlworkloadlib/session.hpp

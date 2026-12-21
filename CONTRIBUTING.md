@@ -46,6 +46,10 @@ adopting returned handles before checking errors is necessary. Direct access
 to dispatcher function pointers is appropriate for availability checks and
 test hooks; document any other exception.
 
+Use `Result<T>` for factories and queries that can report recoverable errors.
+Use `Status` for fallible operations that return no value. Return values
+directly for operations that cannot fail.
+
 ## Python Coding Style
 
 [Black](https://github.com/psf/black) is the code style to use for Python code.
