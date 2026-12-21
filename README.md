@@ -92,8 +92,8 @@ find_package(MLWorkloadLibraryForVulkan CONFIG REQUIRED)
 target_link_libraries(my_target PRIVATE MLWorkloadLibraryForVulkan::mlworkloadlib)
 ```
 
-The package target requires the `VGF` and `VulkanHeaders` packages to be
-discoverable at configure time.
+Public headers require compatible Vulkan® headers. VGF-enabled builds also
+use VGF; select VGF support as described below.
 
 ## Optional VGF support
 
@@ -110,18 +110,8 @@ throw an exception indicating that VGF support is unavailable.
 
 ## Optional source module support
 
-The base library supports SPIR-V™ modules. You can choose to enable GLSL and
-HLSL source compilation when you build the library:
-
-```sh
-python3 scripts/build.py --enable-glsl-support
-python3 scripts/build.py --enable-hlsl-support
-```
-
-Use `--glslang-path` or `--dxc-path` when the dependency is not in the default
-location. For direct CMake configuration, use
-`ML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT` with `GLSLANG_PATH`, or
-`ML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT` with `DXC_PATH`.
+The library supports SPIR-V™ modules directly. Source compilation requires an
+application-supplied compiler callback in session options.
 
 Applications can supply a compiler through `SessionOptions::sourceCompiler`
 using `<mlworkloadlib/source_compiler.hpp>`. The callback receives borrowed source,

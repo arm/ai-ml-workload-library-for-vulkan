@@ -181,13 +181,12 @@ The library passes that metadata to graph pipeline creation; it does not perform
 model weight compression as part of workload construction.
 
 Both paths accept the same ``ModuleImplementation`` representation. SPIR-V™ code
-is consumed directly during configuration. Source modules are compiled through
-``SessionOptions::sourceCompiler`` when a callback is supplied. Without a callback,
-the corresponding built-in compiler backend must be available. Compilation uses
-the supplied build options and include paths and supports compute executables
-only. ``supports()`` reports built-in compiler capabilities; it does not describe
-the supplied callback or perform a device-capability preflight. Leaving a module
-implementation unspecified defers supplying code to the session.
+is consumed directly during configuration. Source modules are compiled by the
+application-supplied callback in ``SessionOptions::sourceCompiler``. The callback
+receives the language, build options and include paths, and reports unsupported
+languages through its status result. Source compilation supports compute
+executables only. Leaving a module implementation unspecified defers supplying
+code to the session.
 
 ``Workload::fromOpticalFlow()`` builds a module-free, single-node data graph.
 Its public images are identified by roles for the template, search, output flow,
@@ -827,8 +826,8 @@ as application APIs.
 * **Normalized workload:** ``src/internal/workload_builder.*`` and
   ``src/internal/workload_impl.hpp`` organize common metadata and public indices.
 * **Compiled and session state:** ``src/session.cpp`` resolves code and configures
-  execution, using ``src/internal/module_compiler.*`` and the GLSL/HLSL adapters
-  in that internal directory.
+  execution, using ``src/internal/module_compiler.*`` and application-supplied
+  compiler callbacks.
 * **Prepared execution:** ``src/binding_set.cpp`` captures bindings and
   ``src/prepared_execution.cpp`` prepares resources, plans dependencies, and
   records commands. ``src/context.cpp`` supplies public allocation helpers;

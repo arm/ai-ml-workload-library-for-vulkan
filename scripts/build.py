@@ -62,13 +62,9 @@ class Builder:
         self.vulkan_headers_path = absolute(args.vulkan_headers_path)
         self.vgf_lib_path = absolute(args.vgf_lib_path)
         self.flatbuffers_path = absolute(args.flatbuffers_path)
-        self.glslang_path = absolute(args.glslang_path)
-        self.dxc_path = absolute(args.dxc_path)
         self.spirv_tools_path = absolute(args.spirv_tools_path)
         self.spirv_headers_path = absolute(args.spirv_headers_path)
         self.gtest_path = absolute(args.gtest_path)
-        self.enable_glsl_support = args.enable_glsl_support
-        self.enable_hlsl_support = args.enable_hlsl_support
         self.disable_vgf_support = args.disable_vgf_support
         self.build_shared = args.build_shared
         self.install = args.install
@@ -257,7 +253,7 @@ class Builder:
             cmake_setup_cmd.append("-DML_WORKLOAD_LIB_BUILD_TESTS=ON")
             cmake_setup_cmd.append(f"-DGTEST_PATH={self.gtest_path}")
 
-        if self.run_tests or self.enable_hlsl_support:
+        if self.run_tests:
             cmake_setup_cmd.append(f"-DSPIRV_TOOLS_PATH={self.spirv_tools_path}")
             cmake_setup_cmd.append(f"-DSPIRV_HEADERS_PATH={self.spirv_headers_path}")
 
@@ -272,14 +268,6 @@ class Builder:
 
         if self.lint:
             cmake_setup_cmd.append("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
-
-        if self.enable_glsl_support:
-            cmake_setup_cmd.append("-DML_WORKLOAD_LIB_ENABLE_GLSL_SUPPORT=ON")
-            cmake_setup_cmd.append(f"-DGLSLANG_PATH={self.glslang_path}")
-
-        if self.enable_hlsl_support:
-            cmake_setup_cmd.append("-DML_WORKLOAD_LIB_ENABLE_HLSL_SUPPORT=ON")
-            cmake_setup_cmd.append(f"-DDXC_PATH={self.dxc_path}")
 
         if self.package_version:
             cmake_setup_cmd.append(f"-DML_SDK_PACKAGE_VERSION={self.package_version}")
@@ -608,26 +596,6 @@ def parse_arguments(argv=None):
         "--flatbuffers-path",
         help="Path to flatbuffers repo. Default: %(default)s",
         default=f"{DEPENDENCY_DIR / 'flatbuffers'}",
-    )
-    parser.add_argument(
-        "--glslang-path",
-        help="Path to glslang repo. Default: %(default)s",
-        default=f"{DEPENDENCY_DIR / 'glslang'}",
-    )
-    parser.add_argument(
-        "--dxc-path",
-        help="Path to the dxc (DirectXShaderCompiler) repo. Default: %(default)s",
-        default=f"{DEPENDENCY_DIR / 'DirectXShaderCompiler'}",
-    )
-    parser.add_argument(
-        "--enable-glsl-support",
-        help="Enable GLSL source module support",
-        action="store_true",
-    )
-    parser.add_argument(
-        "--enable-hlsl-support",
-        help="Enable HLSL source module support",
-        action="store_true",
     )
     parser.add_argument(
         "--spirv-tools-path",
