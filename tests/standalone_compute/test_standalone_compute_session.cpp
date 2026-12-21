@@ -61,9 +61,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunsWithoutDescriptorSets) {
     ComputeShaderDescription description;
     description.module.codeKind = ModuleCodeKind::Spirv;
     description.module.spirv = assembleSpirv(readSpvasmFile(ML_WORKLOAD_LIB_NO_DESCRIPTORS_SPVASM));
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     ScopedDispatcherHook<PFN_vkCreateDescriptorPool> pool(
         device, &vk::raii::detail::DeviceDispatcher::vkCreateDescriptorPool,
@@ -77,7 +77,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunsWithoutDescriptorSets) {
             ADD_FAILURE() << "Descriptor-free execution must not allocate descriptor sets";
             return VK_ERROR_INITIALIZATION_FAILED;
         });
-    auto execution = session.prepare(session.createBindingSet());
+    auto execution = session.prepare(createBindingSet(session));
     execution.run();
 }
 
@@ -85,7 +85,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkload) {
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -103,11 +103,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkload) {
     const vk::raii::PipelineCache pipelineCache(device, vk::PipelineCacheCreateInfo{});
     SessionOptions options;
     options.pipelineCache = &pipelineCache;
-    Session session(context, workload, options);
+    auto session = createSession(context, workload, options);
     EXPECT_EQ(&session.workload(), &workload);
     ASSERT_SUCCESS(session.configure());
     EXPECT_EQ(&session.workload(), &workload);
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(&bindings.workload(), &workload);
     ASSERT_EQ(workload.resourceCount(), 3);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
@@ -121,11 +121,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkload) {
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, ImageBindingRangesAreValidated) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     const auto imageResource = getResource(workload, 3);
     const auto defaultRange = imageResource.requirements().asImage().requiredSubresourceRange();
     const Image image(physicalDevice, device);
@@ -152,11 +152,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, ImageBindingRangesAreValidated) {
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsOverlappingImageBindingRanges) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     const Buffer buffer(physicalDevice, device, 10 * sizeof(int32_t));
     for (uint32_t index = 0; index < 3; ++index) {
         EXPECT_EQ(bindings.bindBuffer(getResource(workload, index), {*buffer.buffer}), Status::Success);
@@ -187,9 +187,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsOverlappingImageBind
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsReplacementCode) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     auto assembly = readSpvasmFile(ML_WORKLOAD_LIB_ADD_INT32_BUFFERS_SPVASM);
     replace(assembly, "OpIAdd", "OpISub");
     ModuleImplementation implementation;
@@ -205,7 +205,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsRep
     lhs.write(std::vector<int32_t>(elements, 9));
     rhs.write(std::vector<int32_t>(elements, 4));
     output.write(std::vector<int32_t>(elements, 0));
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*lhs.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*rhs.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*output.buffer}));
@@ -217,7 +217,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsRep
 TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntryPoint) {
     for (const auto kind : {ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl}) {
         SCOPED_TRACE(kind == ModuleCodeKind::Glsl ? "GLSL" : "HLSL");
-        auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+        auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
         auto context = wrappedContext();
         struct CompilerState {
             ModuleCodeKind kind;
@@ -235,7 +235,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntr
                 return Status::Success;
             },
             &state};
-        Session session(context, workload, options);
+        auto session = createSession(context, workload, options);
         auto implementation = kind == ModuleCodeKind::Glsl ? makeGlslAddInt32BuffersDescription().module
                                                            : makeHlslAddInt32BuffersDescription().module;
         if (kind == ModuleCodeKind::Hlsl) {
@@ -255,7 +255,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntr
         lhs.write(std::vector<int32_t>(elements, 9));
         rhs.write(std::vector<int32_t>(elements, 4));
         output.write(std::vector<int32_t>(elements, 0));
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), {*lhs.buffer}));
         ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), {*rhs.buffer}));
         ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), {*output.buffer}));
@@ -279,9 +279,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModulesRequireCompilerCallba
     for (const auto kind : {ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl}) {
         auto description = makeGlslAddInt32BuffersDescription();
         description.module.codeKind = kind;
-        auto workload = Workload::fromComputeShader(std::move(description));
+        auto workload = createComputeWorkload(std::move(description));
         auto context = wrappedContext();
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         std::string diagnostic;
         EXPECT_EQ(session.configure(&diagnostic), Status::Unsupported);
         EXPECT_NE(diagnostic.find("SessionOptions::sourceCompiler"), std::string::npos) << diagnostic;
@@ -289,25 +289,25 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModulesRequireCompilerCallba
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsEmptyCompilerOutput) {
-    auto workload = Workload::fromComputeShader(makeGlslAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeGlslAddInt32BuffersDescription());
     auto context = wrappedContext();
     SessionOptions options;
     options.sourceCompiler.compile = [](void *, const SourceCompileRequest &, SourceCompileOutput &) noexcept {
         return Status::Success;
     };
-    Session session(context, workload, options);
+    auto session = createSession(context, workload, options);
     EXPECT_EQ(session.configure(), Status::CompilationFailed);
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, HlslCallbackFailureIncludesDiagnostics) {
-    auto workload = Workload::fromComputeShader(makeHlslAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeHlslAddInt32BuffersDescription());
     auto context = wrappedContext();
     SessionOptions options;
     options.sourceCompiler.compile = [](void *, const SourceCompileRequest &, SourceCompileOutput &output) noexcept {
         output.diagnostics = "specific compiler failure";
         return Status::CompilationFailed;
     };
-    Session session(context, workload, options);
+    auto session = createSession(context, workload, options);
     std::string diagnostic;
     EXPECT_EQ(session.configure(&diagnostic), Status::CompilationFailed);
     EXPECT_NE(diagnostic.find("specific compiler failure"), std::string::npos);
@@ -322,7 +322,7 @@ TEST_P(SourceComputeSessionExecutionTest, RunsCompilerOutput) {
 
     auto description = GetParam() == ModuleCodeKind::Glsl ? makeGlslAddInt32BuffersDescription()
                                                           : makeHlslAddInt32BuffersDescription();
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -352,10 +352,10 @@ TEST_P(SourceComputeSessionExecutionTest, RunsCompilerOutput) {
             return Status::Success;
         },
         &state};
-    Session session(context, workload, options);
+    auto session = createSession(context, workload, options);
     ASSERT_SUCCESS(session.configure());
     EXPECT_EQ(state.calls, 1u);
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_EQ(workload.resourceCount(), 3);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
@@ -371,7 +371,7 @@ INSTANTIATE_TEST_SUITE_P(SourceLanguages, SourceComputeSessionExecutionTest,
                          testing::Values(ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl));
 
 TEST_F(StandaloneComputeSessionExecutionTest, CanRetryAfterSourceCompilerFailure) {
-    auto workload = Workload::fromComputeShader(makeGlslAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeGlslAddInt32BuffersDescription());
     auto context = wrappedContext();
     struct CompilerState {
         std::vector<uint32_t> spirv;
@@ -388,7 +388,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, CanRetryAfterSourceCompilerFailure
                                   return Status::Success;
                               },
                               &state};
-    Session session(context, workload, options);
+    auto session = createSession(context, workload, options);
     std::string diagnostic;
     EXPECT_EQ(session.configure(&diagnostic), Status::CallbackFailed);
     EXPECT_NE(diagnostic.find("specific compiler failure"), std::string::npos);
@@ -401,7 +401,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, CanRetryAfterSourceCompilerFailure
 TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRuntimeCreatedBuffers) {
     constexpr size_t elements = 10;
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = Context::wrap({instance, physicalDevice, device, queueFamilyIndex, queue});
 
     auto firstInputBuffer = context.createBuffer(getResource(workload, 0));
@@ -416,9 +416,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRuntim
     utils::writeDeviceMemory(device, secondInputBuffer.memory(), secondInput);
     utils::writeDeviceMemory(device, outputBuffer.memory(), std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_EQ(workload.resourceCount(), 3);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0),
                                        BufferBindingInfo{firstInputBuffer.handle(), firstInputBuffer.memory()}));
@@ -434,9 +434,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRuntim
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, MovesRuntimeOwnedBufferAndImageAllocations) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
-    const Session session(context, workload);
+    const auto session = createSession(context, workload);
 
     auto buffer = context.createBuffer(getResource(workload, 0));
     auto movedBuffer(std::move(buffer));
@@ -476,7 +476,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWithPushAndSpe
         constexpr int32_t buildOptionAdd = 3;
         constexpr int32_t includeAdd = 5;
 
-        auto workload = Workload::fromComputeShader(makeAddInt32BuffersGlslDescription(specializationAdd));
+        auto workload = createComputeWorkload(makeAddInt32BuffersGlslDescription(specializationAdd));
         auto context = Context::wrap({instance, physicalDevice, device, queueFamilyIndex, queue});
 
         const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -495,7 +495,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWithPushAndSpe
         outputBuffer.write(std::vector<int32_t>(elements, 0));
 
         auto compilerOutput = test::sourceCompilerSpirv("main", true, true, buildOptionAdd + includeAdd);
-        Session session(context, workload, test::sourceCompilerOptions(compilerOutput));
+        auto session = createSession(context, workload, test::sourceCompilerOptions(compilerOutput));
         if (mode != "original") {
             SpecializationInfo specialization;
             if (mode == "override") {
@@ -504,7 +504,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunGlslComputeShaderWithPushAndSpe
             session.setSpecializationInfo(workload.executable(0), std::move(specialization));
         }
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.resourceCount(), 3);
         ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
         ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
@@ -524,9 +524,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, SpecializationOverridesReplaceMaps
     auto description = makeAddInt32BuffersDescription();
     const SpecializationInfo original{{vk::SpecializationMapEntry(0, 0, 4)}, bytesOf(int32_t{11})};
     description.specializationInfo = original;
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     const auto step = workload.executable(0);
     EXPECT_EQ(session.specializationInfo(step).data, original.data);
     const SpecializationInfo replacement{{vk::SpecializationMapEntry(1, 0, 4)}, bytesOf(int32_t{42})};
@@ -556,9 +556,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, SpecializationOverridesReplaceMaps
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, PushConstantSizeOverridesReplaceLayoutAndPreserveOriginal) {
-    auto workload = Workload::fromComputeShader(makePushConstantOutputDescription());
+    auto workload = createComputeWorkload(makePushConstantOutputDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     const auto step = workload.executable(0);
     EXPECT_EQ(session.pushConstantSize(step), 4u);
 
@@ -577,7 +577,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, PushConstantSizeOverridesReplaceLa
     EXPECT_EQ(step.pushConstantSize(), 4u);
 
     const Buffer output(physicalDevice, device, sizeof(int32_t));
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), {*output.buffer}), Status::Success);
     const std::array<int32_t, 2> payload = {23, 99};
     const auto oversizedPayload = bytesOf(std::array<int32_t, 3>{});
@@ -591,10 +591,10 @@ TEST_F(StandaloneComputeSessionExecutionTest, PushConstantSizeOverridesReplaceLa
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsForeignExecutableViews) {
-    auto workload = Workload::fromComputeShader(makePushConstantOutputDescription());
-    auto foreign = Workload::fromComputeShader(makePushConstantOutputDescription());
+    auto workload = createComputeWorkload(makePushConstantOutputDescription());
+    auto foreign = createComputeWorkload(makePushConstantOutputDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     const auto executable = foreign.executable(0);
 
     EXPECT_THROW(session.pipelineCreationReport(executable), std::runtime_error);
@@ -606,11 +606,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsForeignExecutableViews) {
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, CopiesPushConstantsOnBindAndInspection) {
-    auto workload = Workload::fromComputeShader(makePushConstantOutputDescription());
+    auto workload = createComputeWorkload(makePushConstantOutputDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     const auto executable = workload.executable(0);
     EXPECT_TRUE(bindings.pushConstants(executable).empty());
 
@@ -628,12 +628,12 @@ TEST_F(StandaloneComputeSessionExecutionTest, CopiesPushConstantsOnBindAndInspec
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsInvalidPushConstants) {
-    auto workload = Workload::fromComputeShader(makePushConstantOutputDescription());
-    auto foreignWorkload = Workload::fromComputeShader(makePushConstantOutputDescription());
+    auto workload = createComputeWorkload(makePushConstantOutputDescription());
+    auto foreignWorkload = createComputeWorkload(makePushConstantOutputDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     const auto executable = workload.executable(0);
     const auto payload = bytesOf(int32_t{23});
     EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), payload.size()}), Status::Success);
@@ -664,12 +664,12 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsInvalidPushConstants) {
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RequiresPushConstantsAtPrepare) {
-    auto workload = Workload::fromComputeShader(makePushConstantOutputDescription());
+    auto workload = createComputeWorkload(makePushConstantOutputDescription());
     auto context = wrappedContext();
     const Buffer output(physicalDevice, device, sizeof(int32_t));
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*output.buffer}), Status::Success);
     EXPECT_THROW(session.prepare(bindings), std::runtime_error);
 
@@ -683,13 +683,13 @@ TEST_F(StandaloneComputeSessionExecutionTest, RequiresPushConstantsAtPrepare) {
 TEST_F(StandaloneComputeSessionExecutionTest, PartialPushConstantsCopyAndSnapshotShortPayloads) {
     auto description = makePushConstantOutputDescription();
     description.pushConstantSize = 36;
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     const auto executable = workload.executable(0);
     const Buffer output(physicalDevice, device, sizeof(int32_t));
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*output.buffer}), Status::Success);
     std::vector<std::byte> payload(28);
     const int32_t first = 23;
@@ -712,14 +712,14 @@ TEST_F(StandaloneComputeSessionExecutionTest, PartialPushConstantsAndEmptyUpdate
     auto description = makePushConstantOutputDescription();
     description.module.spirv = assembleWritePushConstantSpirv(4);
     description.pushConstantSize = 8;
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     const Buffer output(physicalDevice, device, sizeof(int32_t));
     const vk::PushConstantRange range(vk::ShaderStageFlagBits::eCompute, 0, 8);
     const vk::raii::PipelineLayout compatibleLayout(device, vk::PipelineLayoutCreateInfo({}, {}, range));
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*output.buffer}), Status::Success);
     const auto payload = bytesOf(int32_t{41});
     for (const bool empty : {false, true}) {
@@ -748,9 +748,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, AcceptsEmptyPushConstantsWithoutRa
         SCOPED_TRACE(zeroOverride);
         auto description = makeAddInt32BuffersDescription();
         description.pushConstantSize = zeroOverride ? 4 : 0;
-        auto workload = Workload::fromComputeShader(std::move(description));
+        auto workload = createComputeWorkload(std::move(description));
         auto context = wrappedContext();
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         const auto executable = workload.executable(0);
         if (zeroOverride) {
             session.setPushConstantSize(executable, 8);
@@ -760,7 +760,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, AcceptsEmptyPushConstantsWithoutRa
         ASSERT_SUCCESS(session.configure());
         EXPECT_EQ(session.pushConstantSize(executable), 0u);
         EXPECT_EQ(executable.pushConstantSize(), zeroOverride ? 4u : 0u);
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         const auto payload = bytesOf(int32_t{23});
         EXPECT_EQ(bindings.bindPushConstants(executable, {nullptr, 0}), Status::Success);
         EXPECT_EQ(bindings.bindPushConstants(executable, {payload.data(), 0}), Status::Success);
@@ -786,16 +786,16 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderRepeatedDifferentI
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
     const Buffer secondInputBuffer(physicalDevice, device, bufferSize);
     const Buffer outputBuffer(physicalDevice, device, bufferSize);
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_EQ(workload.resourceCount(), 3);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
@@ -826,7 +826,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRepeat
     description.resources.push_back({"image", 0, 3, ResourceAccess::Read, makeSampledImageRequirements(false)});
     description.resources.push_back(
         {"repeated_image", 1, 4, ResourceAccess::Read, makeSampledImageRequirements(false)});
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -842,9 +842,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWorkloadWithRepeat
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_EQ(workload.resourceCount(), 5);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
               Status::Success);
@@ -881,7 +881,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RecordComputeShaderWorkload) {
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -896,9 +896,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RecordComputeShaderWorkload) {
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_EQ(workload.resourceCount(), 3);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
@@ -915,7 +915,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWithMovedBindingSe
     constexpr std::size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
@@ -930,9 +930,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunComputeShaderWithMovedBindingSe
     secondInputBuffer.write(secondInput);
     outputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
     ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
@@ -952,7 +952,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunTwoSessionsWithSharedCompiledEx
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = Context::wrap({instance, physicalDevice, device, queueFamilyIndex, queue});
     auto compiledExecution = std::make_unique<CompiledExecution>(context, workload);
 
@@ -974,19 +974,19 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunTwoSessionsWithSharedCompiledEx
     secondRhsBuffer.write(secondRhs);
     secondOutputBuffer.write(std::vector<int32_t>(elements, 0));
 
-    Session firstSession(context, workload, *compiledExecution);
-    Session secondSession(context, workload, *compiledExecution);
+    auto firstSession = createSession(context, workload, *compiledExecution);
+    auto secondSession = createSession(context, workload, *compiledExecution);
     compiledExecution.reset();
 
     ASSERT_SUCCESS(firstSession.configure());
-    auto firstBindings = firstSession.createBindingSet();
+    auto firstBindings = createBindingSet(firstSession);
     ASSERT_SUCCESS(firstBindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstLhsBuffer.buffer}));
     ASSERT_SUCCESS(firstBindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*firstRhsBuffer.buffer}));
     ASSERT_SUCCESS(firstBindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*firstOutputBuffer.buffer}));
     auto firstExecution = firstSession.prepare(firstBindings);
 
     ASSERT_SUCCESS(secondSession.configure());
-    auto secondBindings = secondSession.createBindingSet();
+    auto secondBindings = createBindingSet(secondSession);
     ASSERT_SUCCESS(secondBindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*secondLhsBuffer.buffer}));
     ASSERT_SUCCESS(secondBindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondRhsBuffer.buffer}));
     ASSERT_SUCCESS(secondBindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*secondOutputBuffer.buffer}));
@@ -1000,7 +1000,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RunTwoSessionsWithSharedCompiledEx
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, ConfiguresSessionWithMovedCompiledExecution) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
 
     CompiledExecution compiledExecution(context, workload);
@@ -1013,7 +1013,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, ConfiguresSessionWithMovedCompiled
     CompiledExecution assignedCompiledExecution(context, workload);
     assignedCompiledExecution = std::move(movedCompiledExecution);
 
-    Session session(context, workload, assignedCompiledExecution);
+    auto session = createSession(context, workload, assignedCompiledExecution);
     ASSERT_SUCCESS(session.configure());
 }
 
@@ -1022,7 +1022,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, ConfiguresSessionWithMovedCompiled
  *******************************************************************************/
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsRuntimeAllocationForWrongResourceKind) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
 
     EXPECT_THROW((void)context.createTensor(getResource(workload, 0), vk::TensorTilingARM::eLinear),
@@ -1035,20 +1035,20 @@ TEST_F(StandaloneComputeSessionExecutionTest, ConfigureRejectsDuplicateDescripto
     auto description = makeAddInt32BuffersDescription();
     description.resources[1].set = description.resources[0].set;
     description.resources[1].binding = description.resources[0].binding;
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = wrappedContext();
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
 
     EXPECT_EQ(session.configure(), Status::InvalidWorkload);
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsMismatchedBindingResourceKinds) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
 
     EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{nullptr}), Status::InvalidArgument);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 3), BufferBindingInfo{nullptr}), Status::InvalidArgument);
@@ -1056,11 +1056,11 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsMismatchedBindingResourceKi
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsNullBufferAndImageHandles) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), {}), Status::InvalidArgument);
 
     const auto resource = getResource(workload, 3);
@@ -1075,15 +1075,15 @@ TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsMissingBindings) {
     constexpr std::size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
 
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
     auto context = wrappedContext();
 
     const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
     const Buffer secondInputBuffer(physicalDevice, device, bufferSize);
 
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
               Status::Success);
     EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}),
@@ -1093,9 +1093,9 @@ TEST_F(StandaloneComputeSessionExecutionTest, PrepareRejectsMissingBindings) {
 }
 
 TEST_F(StandaloneComputeSessionExecutionTest, RejectsImageSamplerPolicyViolations) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersWithSampledImagesDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersWithSampledImagesDescription());
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
 
     auto runtimeSamplerImage =
         context.createImage(getResource(workload, 3), session.imageTiling(getResource(workload, 3)));
@@ -1104,7 +1104,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, RejectsImageSamplerPolicyViolation
     auto sampler = makeNearestSampler(device);
 
     ASSERT_SUCCESS(session.configure());
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
 
     auto runtimeSamplerBinding = runtimeSamplerImage.binding();
     runtimeSamplerBinding.sampler = *sampler;

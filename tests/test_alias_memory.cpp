@@ -169,7 +169,7 @@ TEST(AliasLayout, RejectsIncompatibleImageTensorDescriptions) {
 }
 
 BindingSet bindAliasResources(Session &session, const Workload &workload, const Tensor &input, const Buffer &backing) {
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), {*input.tensor}), Status::Success);
     EXPECT_EQ(
         bindings.bindBuffer(getResource(workload, 1), {*backing.buffer, {*backing.memory, 0, backing.memorySize}}),
@@ -279,12 +279,12 @@ TEST_P(ImplicitBarrierSession, RecordsDependencyAccordingToProducerSetting) {
     builder.setImplicitBarrier(consumer, !producerBarrier);
     auto workload = builder.finish();
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     const Tensor inputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
     const Tensor aliasTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
     const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), {*inputTensor.tensor}), Status::Success);
     EXPECT_EQ(bindings.bindTensor(getResource(workload, 1),
                                   {*aliasTensor.tensor, {*aliasTensor.memory, 0, aliasTensor.memorySize}}),
@@ -334,7 +334,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesBufferAndImagePeerRequirements) {
         builder.addResource("backing", requirements, detail::Resource::Role::Output, 17);
         builder.addResource("peer", requirements, detail::Resource::Role::Intermediate, 17);
         const auto workload = builder.finish();
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         const auto resource = getResource(workload, 0);
         EXPECT_THROW(session.setTensorStrides(resource.aliasPeer(0), {16, 4, 1}), std::runtime_error);
         ASSERT_SUCCESS(session.configure());
@@ -356,7 +356,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesBufferAndImagePeerRequirements) {
 TEST_F(AliasMemoryExecutionTest, QueriesAndExecutesEachPeerWithItsOwnStridesAndPlacement) {
     auto workload = makeTensorAliasWorkload(2);
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     const auto resource = getResource(workload, 1);
     ASSERT_EQ(workload.resourceCount(), 2u);
     ASSERT_EQ(resource.aliasPeerCount(), 2u);
@@ -415,7 +415,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesAndExecutesEachPeerWithItsOwnStridesAndP
 TEST_F(AliasMemoryExecutionTest, RejectsInvalidBackingAndCanRetryWithUpdatedBindings) {
     auto workload = makeTensorAliasWorkload();
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     const auto resource = getResource(workload, 1);
     const auto peer = resource.aliasPeer(0);
@@ -458,7 +458,7 @@ TEST_F(AliasMemoryExecutionTest, RejectsStrideConflictsOnlyForTheBoundGraph) {
     const ArrayView<const std::byte> binary(bytes.data(), bytes.size());
     auto workload = makeTensorAliasWorkload(2);
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     const auto resource = getResource(workload, 1);
     const std::vector<int64_t> strides{1024, 256, 16, 1};
 
@@ -473,31 +473,31 @@ TEST_F(AliasMemoryExecutionTest, ChecksLayoutOverridesAcrossSharedSessions) {
     auto workload = makeTensorAliasWorkload();
     auto context = wrappedContext();
     CompiledExecution compiled(context, workload);
-    Session first(context, workload, compiled);
+    auto first = createSession(context, workload, compiled);
     const auto peer = getResource(workload, 1).aliasPeer(0);
     EXPECT_THROW((void)first.aliasPeerMemoryRequirements(peer), std::runtime_error);
     first.setTensorStrides(peer, {1024, 256, 16, 1});
     EXPECT_THROW(first.setTensorStrides(peer, {15, 4, 1}), std::runtime_error);
     ASSERT_SUCCESS(first.configure());
     EXPECT_THROW(first.setTensorStrides(peer, {2048, 512, 16, 1}), std::runtime_error);
-    Session matching(context, workload, compiled);
+    auto matching = createSession(context, workload, compiled);
     matching.setTensorStrides(peer, {1024, 256, 16, 1});
     ASSERT_SUCCESS(matching.configure());
-    Session different(context, workload, compiled);
+    auto different = createSession(context, workload, compiled);
     EXPECT_EQ(different.configure(), Status::InvalidWorkload);
     EXPECT_THROW(different.setTensorStrides(peer, {2048, 512, 16, 1}), std::runtime_error);
     const auto other = makeTensorAliasWorkload();
     const auto foreign = getResource(other, 1).aliasPeer(0);
     EXPECT_THROW((void)first.aliasPeerMemoryRequirements(foreign), std::runtime_error);
     EXPECT_THROW(different.setTensorStrides(foreign, {1024, 256, 16, 1}), std::runtime_error);
-    auto bindings = first.createBindingSet();
+    auto bindings = createBindingSet(first);
     EXPECT_EQ(bindings.setAliasPeerOffset(foreign, 0), Status::InvalidArgument);
 }
 
 TEST_F(AliasMemoryExecutionTest, QueriesDedicatedHintsAndRejectsIncompatiblePeersBeforeAnyBind) {
     auto workload = makeTensorAliasWorkload(2);
     auto context = wrappedContext();
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     const auto peer = getResource(workload, 1).aliasPeer(0);
     const auto requirements = session.aliasPeerMemoryRequirements(peer).memory;
@@ -560,7 +560,7 @@ TEST_F(AliasMemoryExecutionTest, RequiresCallerOwnedImagesForLinearTensorAliases
         }
         builder.addResource("tensor", tensor, Role::Intermediate, 17);
         const auto workload = builder.finish();
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         if (!internalImage) {
             session.setImageTiling(getResource(workload, 0), vk::ImageTiling::eLinear);
             ASSERT_SUCCESS(session.configure());

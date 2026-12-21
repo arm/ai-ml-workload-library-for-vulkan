@@ -19,6 +19,7 @@
 namespace {
 
 using namespace mlsdk::workloadlib;
+using test::createComputeWorkload;
 using test::getResource;
 
 static_assert(!std::is_move_assignable_v<RuntimeAllocation>);
@@ -54,7 +55,7 @@ TEST_F(ComputeOnlyContextTest, CreatesRuntimeContext) {
 TEST_F(ComputeOnlyContextTest, AllocatesBufferAndImage) {
     auto description = test::makeAddInt32BuffersDescription();
     description.resources.push_back({"image", 0, 3, ResourceAccess::Read, test::makeSampledImageRequirements(false)});
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     auto context = Context::create(requirements_);
 
     auto buffer = context.createBuffer(getResource(workload, 0));

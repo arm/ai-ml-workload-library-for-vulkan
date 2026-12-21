@@ -25,7 +25,7 @@ using namespace mlsdk::workloadlib::test;
  *******************************************************************************/
 
 TEST(StandaloneComputeWorkload, ExposesPublicExecutablesBindingsResourcesAndDispatch) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
 
     ASSERT_EQ(workload.executableCount(), 1);
     ASSERT_EQ(workload.resourceCount(), 3);
@@ -91,7 +91,7 @@ TEST(StandaloneComputeWorkload, PreservesExplicitBufferSize) {
         resource.elementCount = 1024;
         resource.buffer.byteSize = 17;
 
-        const auto workload = Workload::fromComputeShader(std::move(description));
+        const auto workload = createComputeWorkload(std::move(description));
         const auto requirements = getResource(workload, 0).requirements();
         EXPECT_EQ(requirements.format(), format);
         EXPECT_EQ(requirements.elementCount(), 1024);
@@ -105,7 +105,7 @@ TEST(StandaloneComputeWorkload, AcceptsSpecializationConstants) {
     description.specializationInfo.data = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
 
     const auto expected = description.specializationInfo;
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     const auto executable = workload.executable(0);
     const auto specialization = executable.specializationInfo();
     EXPECT_EQ(specialization.mapEntries, expected.mapEntries);
@@ -116,7 +116,7 @@ TEST(StandaloneComputeWorkload, AcceptsPushConstants) {
     auto description = makeAddInt32BuffersDescription();
     description.pushConstantSize = 4;
 
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
     EXPECT_EQ(workload.executable(0).pushConstantSize(), 4);
 }
 
@@ -127,7 +127,7 @@ TEST(StandaloneComputeWorkload, ExposesImageSamplerRequirements) {
     description.resources.push_back(
         {"caller_sampler_image", 0, 4, ResourceAccess::Read, makeSampledImageRequirements(false)});
 
-    auto workload = Workload::fromComputeShader(std::move(description));
+    auto workload = createComputeWorkload(std::move(description));
 
     ASSERT_EQ(workload.resourceCount(), 5);
 
@@ -156,7 +156,7 @@ TEST(StandaloneComputeWorkload, ExposesImageSamplerRequirements) {
  *******************************************************************************/
 
 TEST(StandaloneComputeWorkload, RejectsInvalidPublicInspectionIndexes) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
 
     EXPECT_THROW((void)workload.resource(workload.resourceCount()), std::out_of_range);
     EXPECT_THROW((void)workload.executable(workload.executableCount()), std::out_of_range);
@@ -168,7 +168,7 @@ TEST(StandaloneComputeWorkload, RejectsInvalidPublicInspectionIndexes) {
 }
 
 TEST(StandaloneComputeWorkload, RejectsMismatchedResourceRequirementViews) {
-    auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
+    auto workload = createComputeWorkload(makeAddInt32BuffersDescription());
 
     const auto requirements = getResource(workload, 0).requirements();
 
