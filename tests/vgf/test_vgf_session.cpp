@@ -17,6 +17,7 @@
 #include "test_vgf_utils.hpp"
 #include "test_vulkan_fixture.hpp"
 #include "test_vulkan_resources.hpp"
+#include "test_workload.hpp"
 
 #include "vgf-utils/temp_folder.hpp"
 #include "vgf/decoder.hpp"
@@ -675,9 +676,9 @@ TEST_F(VgfSessionExecutionTest, KeepsDescriptorStateAlignedAcrossDescriptorFreeS
     const Buffer second(physicalDevice, device, 10 * sizeof(int32_t));
     const Buffer output(physicalDevice, device, 10 * sizeof(int32_t));
     auto bindings = session.createBindingSet();
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), {*first.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), {*second.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), {*output.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), {*first.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), {*second.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), {*output.buffer}));
     auto execution = session.prepare(bindings);
     for (const int32_t value : {3, 7}) {
         first.write(std::vector<int32_t>(10, value));
@@ -712,9 +713,9 @@ TEST_F(VgfSessionExecutionTest, RunComputeShaderSegment) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -747,9 +748,9 @@ TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegment) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -819,9 +820,9 @@ TEST_F(VgfSessionExecutionTest, RunHlslComputeShaderSegment) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -862,9 +863,9 @@ TEST_F(VgfSessionExecutionTest, RunComputeShaderSegmentWithBoundPlaceholderModul
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -888,7 +889,7 @@ TEST_F(VgfSessionExecutionTest, ImageBindingRangesCanChangeWithinConfiguredSessi
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
     Session session(context, workload);
-    const auto imageResource = workload.resource(0);
+    const auto imageResource = getResource(workload, 0);
     const vk::ImageSubresourceRange range(vk::ImageAspectFlagBits::eColor, 0, 3, 0, 1);
     ASSERT_EQ(imageResource.requirements().asImage().requiredSubresourceRange().levelCount, 1u);
     ASSERT_SUCCESS(session.configure());
@@ -917,7 +918,7 @@ TEST_F(VgfSessionExecutionTest, ImageBindingRangesCanChangeWithinConfiguredSessi
     auto bindings = session.createBindingSet();
     ImageBindingInfo input{image, {}, *inputImage.imageView, *sampler, vk::ImageLayout::eGeneral, range};
     EXPECT_EQ(bindings.bindImage(imageResource, input), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), {*output.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), {*output.buffer}), Status::Success);
     const vk::ImageSubresourceRange shorterRange(vk::ImageAspectFlagBits::eColor, 0, 2, 0, 1);
     const vk::raii::ImageView shorterView(device,
                                           {{}, image, vk::ImageViewType::e2D, vk::Format::eR32Sint, {}, shorterRange});
@@ -984,9 +985,10 @@ TEST_F(VgfSessionExecutionTest, ExecutableModuleReplacementKeepsSharedModuleStep
     ASSERT_EQ(workload.resourceCount(), 6);
     for (uint32_t step = 0; step < 2; ++step) {
         const auto firstResourceIndex = step * 3;
-        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(firstResourceIndex), BufferBindingInfo{*lhs.buffer}));
-        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(firstResourceIndex + 1), BufferBindingInfo{*rhs.buffer}));
-        ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(firstResourceIndex + 2),
+        ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, firstResourceIndex), BufferBindingInfo{*lhs.buffer}));
+        ASSERT_SUCCESS(
+            bindings.bindBuffer(getResource(workload, firstResourceIndex + 1), BufferBindingInfo{*rhs.buffer}));
+        ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, firstResourceIndex + 2),
                                            BufferBindingInfo{step == 0 ? *firstOutput.buffer : *secondOutput.buffer}));
     }
     session.prepare(bindings).run();
@@ -1023,11 +1025,11 @@ TEST_F(VgfSessionExecutionTest, SpecializationOverridesKeepSharedModuleStepsInde
         for (uint32_t index = 0; index < 2; ++index) {
             const auto firstResourceIndex = index * 3;
             ASSERT_SUCCESS(
-                bindings.bindBuffer(workload.resource(firstResourceIndex), BufferBindingInfo{*input.buffer}));
+                bindings.bindBuffer(getResource(workload, firstResourceIndex), BufferBindingInfo{*input.buffer}));
             ASSERT_SUCCESS(
-                bindings.bindBuffer(workload.resource(firstResourceIndex + 1), BufferBindingInfo{*input.buffer}));
+                bindings.bindBuffer(getResource(workload, firstResourceIndex + 1), BufferBindingInfo{*input.buffer}));
             ASSERT_SUCCESS(
-                bindings.bindBuffer(workload.resource(firstResourceIndex + 2),
+                bindings.bindBuffer(getResource(workload, firstResourceIndex + 2),
                                     BufferBindingInfo{index == 0 ? *firstOutput.buffer : *secondOutput.buffer}));
             EXPECT_TRUE(workload.executable(index).specializationInfo().empty());
         }
@@ -1102,9 +1104,9 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRetriesAfterFailedConfigu
 
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     const auto payload = bytesOf(uint64_t{0});
     EXPECT_EQ(bindings.bindPushConstants(workload.executable(0), {payload.data(), payload.size()}), Status::Success);
@@ -1276,7 +1278,7 @@ TEST_F(VgfSessionExecutionTest, SuppliesMissingPushConstantLayout) {
 
     const Buffer output(physicalDevice, device, sizeof(int32_t));
     auto bindings = session.createBindingSet();
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), {*output.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), {*output.buffer}), Status::Success);
     EXPECT_THROW(session.prepare(bindings), std::runtime_error);
     const std::array<int32_t, 10> payload = {1, 2, 3, 4, 5, 6, 7, 8, 9, 23};
     const auto payloadBytes = bytesOf(payload);
@@ -1314,9 +1316,9 @@ TEST_F(VgfSessionExecutionTest, RunGlslComputeShaderSegmentWithPushConstants) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
     EXPECT_EQ(bindings.bindPushConstants(workload.executable(0),
                                          {reinterpret_cast<const std::byte *>(&pushAdd), sizeof(pushAdd)}),
               Status::Success);
@@ -1396,8 +1398,8 @@ TEST_F(VgfSessionExecutionTest, IndependentPushConstantsRetainOffsets) {
         EXPECT_EQ(session.pushConstantSize(secondStep), overrideSizes ? 16u : 12u);
 
         auto bindings = session.createBindingSet();
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(0), {*firstOutput.buffer}), Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(1), {*secondOutput.buffer}), Status::Success);
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), {*firstOutput.buffer}), Status::Success);
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), {*secondOutput.buffer}), Status::Success);
         const auto *firstData = reinterpret_cast<const std::byte *>(firstPayload.data());
         const auto *secondData = reinterpret_cast<const std::byte *>(secondPayload.data());
         const auto firstSize = firstPayload.size() * sizeof(int32_t);
@@ -1421,8 +1423,8 @@ TEST_F(VgfSessionExecutionTest, PartialPushConstantsRetainExecutableOffsets) {
     Session session(context, workload);
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstOutput.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondOutput.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstOutput.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondOutput.buffer}));
     const std::array<int32_t, 2> firstPayload{-100, 23};
     const std::array<int32_t, 2> secondPayload{-200, 57};
     EXPECT_EQ(
@@ -1453,8 +1455,8 @@ TEST_F(VgfSessionExecutionTest, PreparedExecutionsRetainPushConstantSnapshots) {
     Session session(context, workload);
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstOutput.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondOutput.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstOutput.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondOutput.buffer}));
 
     EXPECT_EQ(bindings.bindPushConstants(workload.executable(0), {firstData, sizeof(firstPayload)}), Status::Success);
     EXPECT_EQ(bindings.bindPushConstants(workload.executable(1), {secondData, sizeof(secondPayload)}), Status::Success);
@@ -1488,8 +1490,8 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionKeepsPushConstantsIndepen
     Session session(context, workload, compiled);
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstOutput.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondOutput.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstOutput.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondOutput.buffer}), Status::Success);
 
     const auto firstStep = workload.executable(0);
     const auto secondStep = workload.executable(1);
@@ -1500,8 +1502,10 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionKeepsPushConstantsIndepen
     Session otherSession(context, workload, compiled);
     ASSERT_SUCCESS(otherSession.configure());
     auto otherBindings = otherSession.createBindingSet();
-    EXPECT_EQ(otherBindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstOutput.buffer}), Status::Success);
-    EXPECT_EQ(otherBindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondOutput.buffer}), Status::Success);
+    EXPECT_EQ(otherBindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstOutput.buffer}),
+              Status::Success);
+    EXPECT_EQ(otherBindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondOutput.buffer}),
+              Status::Success);
 
     EXPECT_TRUE(otherBindings.pushConstants(firstStep).empty());
     EXPECT_EQ(otherBindings.bindPushConstants(secondStep, {secondData, sizeof(secondPayload)}), Status::Success);
@@ -1544,9 +1548,9 @@ TEST_F(VgfSessionExecutionTest, RecordComputeShaderSegment) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     recordAndSubmitCommands(device, queue, queueFamilyIndex,
@@ -1580,21 +1584,21 @@ TEST_F(VgfSessionExecutionTest, RunComputeShaderSegmentWithExternalImageBinding)
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 4);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
     const vk::SamplerCreateInfo samplerCreateInfo({}, vk::Filter::eNearest, vk::Filter::eNearest,
                                                   vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eClampToEdge,
                                                   vk::SamplerAddressMode::eClampToEdge,
                                                   vk::SamplerAddressMode::eClampToEdge);
     const vk::raii::Sampler sampler(device, samplerCreateInfo);
-    const auto imageRequirements = workload.resource(2).requirements().asImage();
+    const auto imageRequirements = getResource(workload, 2).requirements().asImage();
     ImageBindingInfo imageBindingInfo;
     imageBindingInfo.image = *imageInput.image;
     imageBindingInfo.imageView = *imageInput.imageView;
     imageBindingInfo.sampler = *sampler;
     imageBindingInfo.subresourceRange = imageRequirements.requiredSubresourceRange();
-    EXPECT_EQ(bindings.bindImage(workload.resource(2), imageBindingInfo), Status::Success);
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{*outputBuffer.buffer}));
+    EXPECT_EQ(bindings.bindImage(getResource(workload, 2), imageBindingInfo), Status::Success);
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 3), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto execution = session.prepare(bindings);
     execution.run();
@@ -1641,13 +1645,19 @@ TEST_F(VgfSessionExecutionTest, RunDisjointAliasedIntermediateBuffers) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 7);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*thirdInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{*fourthInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(4), BufferBindingInfo{*zeroInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(5), BufferBindingInfo{*firstOutputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(6), BufferBindingInfo{*secondOutputBuffer.buffer}),
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*thirdInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 3), BufferBindingInfo{*fourthInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 4), BufferBindingInfo{*zeroInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 5), BufferBindingInfo{*firstOutputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 6), BufferBindingInfo{*secondOutputBuffer.buffer}),
               Status::Success);
 
     auto execution = session.prepare(bindings);
@@ -1692,18 +1702,22 @@ TEST_F(VgfSessionExecutionTest, RunIndependentIntermediateAliasGroups) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 7);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*thirdInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{*fourthInputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(4), BufferBindingInfo{*outputBuffer.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(5), BufferBindingInfo{*firstAliasedOutputBuffer.buffer,
-                                                                          {*firstAliasedOutputBuffer.memory, 0,
-                                                                           firstAliasedOutputBuffer.memorySize}}),
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
               Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(6), BufferBindingInfo{*secondAliasedOutputBuffer.buffer,
-                                                                          {*secondAliasedOutputBuffer.memory, 0,
-                                                                           secondAliasedOutputBuffer.memorySize}}),
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*thirdInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 3), BufferBindingInfo{*fourthInputBuffer.buffer}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 4), BufferBindingInfo{*outputBuffer.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 5), BufferBindingInfo{*firstAliasedOutputBuffer.buffer,
+                                                                              {*firstAliasedOutputBuffer.memory, 0,
+                                                                               firstAliasedOutputBuffer.memorySize}}),
+              Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 6), BufferBindingInfo{*secondAliasedOutputBuffer.buffer,
+                                                                              {*secondAliasedOutputBuffer.memory, 0,
+                                                                               secondAliasedOutputBuffer.memorySize}}),
               Status::Success);
 
     auto execution = session.prepare(bindings);
@@ -1729,8 +1743,8 @@ TEST_F(VgfSessionExecutionTest, RunMaxpoolDataVgf) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*outputTensor.tensor}));
     auto execution = session.prepare(bindings);
     execution.run();
 
@@ -1741,7 +1755,7 @@ TEST_F(VgfSessionExecutionTest, SelectsTensorTilingPerSession) {
     const auto bytes = makeMaxpool16x16To8x8Vgf();
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
-    const auto input = workload.resource(0);
+    const auto input = getResource(workload, 0);
 
     const Session first(context, workload);
     Session second(context, workload);
@@ -1756,8 +1770,8 @@ TEST_F(VgfSessionExecutionTest, KeepsSharedSessionTilingSelectionsIndependent) {
     const auto bytes = makeOutputTensorAliasedToIntermediateTensorVgf();
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
-    const auto input = workload.resource(0);
-    const auto output = workload.resource(1);
+    const auto input = getResource(workload, 0);
+    const auto output = getResource(workload, 1);
 
     CompiledExecution compiled(context, workload);
     Session first(context, workload, compiled);
@@ -1791,8 +1805,8 @@ TEST_F(VgfSessionExecutionTest, KeepsInternalAliasSelectionSeparateAcrossCompile
     auto context = wrappedContext();
     Session first(context, workload);
     Session second(context, workload);
-    first.setTensorTiling(workload.resource(1), vk::TensorTilingARM::eOptimal);
-    EXPECT_EQ(second.tensorTiling(workload.resource(1)), vk::TensorTilingARM::eLinear);
+    first.setTensorTiling(getResource(workload, 1), vk::TensorTilingARM::eOptimal);
+    EXPECT_EQ(second.tensorTiling(getResource(workload, 1)), vk::TensorTilingARM::eLinear);
 
     const ResourceCreationRecorder recorder(device);
     ASSERT_SUCCESS(first.configure());
@@ -1807,12 +1821,12 @@ TEST_F(VgfSessionExecutionTest, RejectsConflictingPublicAliasTilings) {
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
     Session session(context, workload);
-    session.setTensorTiling(workload.resource(1), vk::TensorTilingARM::eOptimal);
-    session.setTensorTiling(workload.resource(2), vk::TensorTilingARM::eLinear);
-    EXPECT_EQ(session.tensorTiling(workload.resource(1)), vk::TensorTilingARM::eOptimal);
+    session.setTensorTiling(getResource(workload, 1), vk::TensorTilingARM::eOptimal);
+    session.setTensorTiling(getResource(workload, 2), vk::TensorTilingARM::eLinear);
+    EXPECT_EQ(session.tensorTiling(getResource(workload, 1)), vk::TensorTilingARM::eOptimal);
     EXPECT_EQ(session.configure(), Status::InvalidWorkload);
 
-    session.setTensorTiling(workload.resource(2), vk::TensorTilingARM::eOptimal);
+    session.setTensorTiling(getResource(workload, 2), vk::TensorTilingARM::eOptimal);
     ASSERT_SUCCESS(session.configure());
 }
 
@@ -1821,8 +1835,8 @@ TEST_F(VgfSessionExecutionTest, RejectsOptimalTilingWithIntermediateBufferAlias)
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
     Session session(context, workload);
-    EXPECT_THROW(session.setTensorTiling(workload.resource(2), vk::TensorTilingARM::eOptimal), std::runtime_error);
-    EXPECT_EQ(session.tensorTiling(workload.resource(2)), vk::TensorTilingARM::eLinear);
+    EXPECT_THROW(session.setTensorTiling(getResource(workload, 2), vk::TensorTilingARM::eOptimal), std::runtime_error);
+    EXPECT_EQ(session.tensorTiling(getResource(workload, 2)), vk::TensorTilingARM::eLinear);
     ASSERT_SUCCESS(session.configure());
 }
 
@@ -1831,8 +1845,8 @@ TEST_F(VgfSessionExecutionTest, RejectsStridedAliasPeerWithoutChangingSelectedTi
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
     Session session(context, workload);
-    EXPECT_THROW(session.setTensorTiling(workload.resource(1), vk::TensorTilingARM::eOptimal), std::runtime_error);
-    EXPECT_EQ(session.tensorTiling(workload.resource(1)), vk::TensorTilingARM::eLinear);
+    EXPECT_THROW(session.setTensorTiling(getResource(workload, 1), vk::TensorTilingARM::eOptimal), std::runtime_error);
+    EXPECT_EQ(session.tensorTiling(getResource(workload, 1)), vk::TensorTilingARM::eLinear);
     const ResourceCreationRecorder recorder(device);
     ASSERT_SUCCESS(session.configure());
     EXPECT_EQ(recorder.pipelineTensorTilings,
@@ -1843,7 +1857,7 @@ TEST_F(VgfSessionExecutionTest, SelectsImageTilingPerSession) {
     const auto bytes = makeAddInt32BuffersWithExternalImageVgf();
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
-    const auto image = workload.resource(2);
+    const auto image = getResource(workload, 2);
 
     const Session first(context, workload);
     Session second(context, workload);
@@ -1933,7 +1947,7 @@ TEST_F(VgfSessionExecutionTest, SuppliesOnlyImageLayoutMetadataForGraphImages) {
             for (const auto tiling : {vk::ImageTiling::eLinear, vk::ImageTiling::eOptimal}) {
                 SCOPED_TRACE(vk::to_string(tiling));
                 Session session(context, workload);
-                const auto image = workload.resource(0);
+                const auto image = getResource(workload, 0);
                 session.setImageTiling(image, tiling);
                 ResourceCreationRecorder recorder(device);
                 const auto allocation = context.createImage(image, session.imageTiling(image));
@@ -1978,7 +1992,7 @@ TEST_F(VgfSessionExecutionTest, RejectsOptimalTilingForStridedTensor) {
     });
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
-    const auto input = workload.resource(0);
+    const auto input = getResource(workload, 0);
     Session session(context, workload);
 
     EXPECT_THROW(session.setTensorTiling(input, vk::TensorTilingARM::eOptimal), std::runtime_error);
@@ -1990,7 +2004,7 @@ TEST_F(VgfSessionExecutionTest, SelectsLinearTilingForAliasedImage) {
     const auto bytes = makeOutputImageAliasedToIntermediateImageVgf();
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
-    const auto image = workload.resource(3);
+    const auto image = getResource(workload, 3);
     Session session(context, workload);
 
     const auto requirements = image.requirements().asImage();
@@ -2011,8 +2025,8 @@ TEST_F(VgfSessionExecutionTest, RejectsGraphTensorTilingChangeAfterSharedCompila
 
     // NOLINTNEXTLINE(misc-const-correctness)
     Session second(context, workload, compiled);
-    EXPECT_THROW(second.setTensorTiling(workload.resource(0), vk::TensorTilingARM::eOptimal), std::runtime_error);
-    EXPECT_NO_THROW(second.setTensorTiling(workload.resource(0), vk::TensorTilingARM::eLinear));
+    EXPECT_THROW(second.setTensorTiling(getResource(workload, 0), vk::TensorTilingARM::eOptimal), std::runtime_error);
+    EXPECT_NO_THROW(second.setTensorTiling(getResource(workload, 0), vk::TensorTilingARM::eLinear));
 }
 
 TEST_F(VgfSessionExecutionTest, AllowsImageTilingChangeWithSharedComputePipeline) {
@@ -2020,7 +2034,7 @@ TEST_F(VgfSessionExecutionTest, AllowsImageTilingChangeWithSharedComputePipeline
     const auto bytes = makeOutputImageAliasedToIntermediateImageVgf();
     auto workload = Workload::fromVGF(asVgfBytes(bytes));
     auto context = wrappedContext();
-    const auto image = workload.resource(3);
+    const auto image = getResource(workload, 3);
     CompiledExecution compiled(context, workload);
 
     Session first(context, workload, compiled);
@@ -2036,9 +2050,9 @@ TEST_F(VgfSessionExecutionTest, AllowsImageTilingChangeWithSharedComputePipeline
     const Buffer output(physicalDevice, device, bufferSize);
     const auto publicImage = context.createImage(image, second.imageTiling(image));
     auto bindings = second.createBindingSet();
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInput.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInput.buffer}), Status::Success);
-    EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*output.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInput.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInput.buffer}), Status::Success);
+    EXPECT_EQ(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*output.buffer}), Status::Success);
     auto imageBinding = publicImage.binding();
     imageBinding.layout.reset();
     EXPECT_EQ(bindings.bindImage(image, imageBinding), Status::Success);
@@ -2055,8 +2069,8 @@ TEST_F(VgfSessionExecutionTest, ConfigureAcceptsMissingLinearTensorAndConstantSt
     auto context = wrappedContext();
 
     ASSERT_EQ(workload.resourceCount(), 2);
-    EXPECT_TRUE(workload.resource(0).requirements().asTensor().stride().empty());
-    EXPECT_TRUE(workload.resource(1).requirements().asTensor().stride().empty());
+    EXPECT_TRUE(getResource(workload, 0).requirements().asTensor().stride().empty());
+    EXPECT_TRUE(getResource(workload, 1).requirements().asTensor().stride().empty());
 
     Session session(context, workload);
     ASSERT_SUCCESS(session.configure());
@@ -2087,8 +2101,10 @@ TEST_F(VgfSessionExecutionTest, RunGraphWithConstant) {
         EXPECT_EQ(session.configure(), Status::Success);
         auto bindings = session.createBindingSet();
         EXPECT_EQ(workload.resourceCount(), 2);
-        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
-        EXPECT_EQ(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}),
+                  Status::Success);
+        EXPECT_EQ(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*outputTensor.tensor}),
+                  Status::Success);
 
         auto execution = session.prepare(bindings);
         execution.run();
@@ -2130,8 +2146,10 @@ TEST_F(VgfSessionExecutionTest, RunMemoryVgfBorrowsConstantPayload) {
         EXPECT_EQ(session.configure(), Status::Success);
         auto bindings = session.createBindingSet();
         EXPECT_EQ(workload.resourceCount(), 2);
-        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
-        EXPECT_EQ(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}),
+                  Status::Success);
+        EXPECT_EQ(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*outputTensor.tensor}),
+                  Status::Success);
 
         auto execution = session.prepare(bindings);
         execution.run();
@@ -2166,8 +2184,8 @@ TEST_F(VgfSessionExecutionTest, RunMaxpoolFileVgf) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*outputTensor.tensor}));
     auto execution = session.prepare(bindings);
     execution.run();
 
@@ -2185,8 +2203,8 @@ TEST_F(VgfSessionExecutionTest, RunMaxpoolRepeatedDifferentInput) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*outputTensor.tensor}));
     auto execution = session.prepare(bindings);
 
     for (const auto seed : {3U, 41U, 67U, 89U, 113U}) {
@@ -2219,15 +2237,15 @@ TEST_F(VgfSessionExecutionTest, RunTwoSessionsWithSharedCompiledExecution) {
     Session firstSession(context, workload, compiledExecution);
     ASSERT_SUCCESS(firstSession.configure());
     auto firstBindings = firstSession.createBindingSet();
-    ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
-    ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(1), TensorBindingInfo{*firstOutputTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*firstOutputTensor.tensor}));
     auto firstExecution = firstSession.prepare(firstBindings);
 
     Session secondSession(context, workload, compiledExecution);
     ASSERT_SUCCESS(secondSession.configure());
     auto secondBindings = secondSession.createBindingSet();
-    ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(0), TensorBindingInfo{*secondInputTensor.tensor}));
-    ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*secondInputTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*secondOutputTensor.tensor}));
     auto secondExecution = secondSession.prepare(secondBindings);
 
     firstExecution.run();
@@ -2294,8 +2312,8 @@ TEST_F(VgfSessionExecutionTest, RunTwoMaxpoolGraphSegments) {
     ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
-    ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*secondOutputTensor.tensor}));
 
     auto execution = session.prepare(bindings);
     std::vector<std::string> hookEvents;
@@ -2366,13 +2384,13 @@ TEST_F(VgfSessionExecutionTest, RejectsInvalidExternalImageAliasMemory) {
     auto context = wrappedContext();
     Session session(context, workload);
     ASSERT_SUCCESS(session.configure());
-    const auto imageResource = workload.resource(1);
-    const auto input = context.createTensor(workload.resource(0), session.tensorTiling(workload.resource(0)));
+    const auto imageResource = getResource(workload, 1);
+    const auto input = context.createTensor(getResource(workload, 0), session.tensorTiling(getResource(workload, 0)));
     const auto image = context.createImage(imageResource, session.imageTiling(imageResource));
     const auto requirements =
         device.getImageMemoryRequirements2(vk::ImageMemoryRequirementsInfo2(image.handle())).memoryRequirements;
     auto bindings = session.createBindingSet();
-    EXPECT_EQ(bindings.bindTensor(workload.resource(0), {input.handle()}), Status::Success);
+    EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), {input.handle()}), Status::Success);
 
     auto invalid = image.binding();
     invalid.memory.size = requirements.size - 1;
@@ -2391,7 +2409,7 @@ TEST_F(VgfSessionExecutionTest, RejectsInvalidExternalImageAliasMemory) {
 
 TEST_F(VgfSessionExecutionTest, RunIntermediateTensorOnExternalLinearImage) {
     const auto workload = makeImageTensorAliasWorkload();
-    const auto imageResource = workload.resource(1);
+    const auto imageResource = getResource(workload, 1);
     const auto usage = imageResource.requirements().asImage().usage(vk::ImageTiling::eLinear);
     ASSERT_TRUE(usage & vk::ImageUsageFlagBits::eStorage);
     ASSERT_FALSE(usage & vk::ImageUsageFlagBits::eTensorAliasingARM);
@@ -2460,7 +2478,7 @@ TEST_F(VgfSessionExecutionTest, RunIntermediateTensorOnExternalLinearImage) {
     const vk::raii::ImageView imageView(device,
                                         {{}, *image, vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Snorm, {}, range});
     auto bindings = session.createBindingSet();
-    EXPECT_EQ(bindings.bindTensor(workload.resource(0), {*input.tensor}), Status::Success);
+    EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), {*input.tensor}), Status::Success);
     const ImageBindingInfo imageBinding{*image, {*memory, baseOffset, regionSize}, *imageView,
                                         {},     vk::ImageLayout::ePreinitialized,  range};
     EXPECT_EQ(bindings.setAliasPeerOffset(imageResource.aliasPeer(0), subresource.offset), Status::Success);

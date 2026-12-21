@@ -5,6 +5,7 @@
 
 #include "internal/workload_builder.hpp"
 #include "test_resource_requirements.hpp"
+#include "test_workload.hpp"
 
 #include <gtest/gtest.h>
 #include <vulkan/vulkan_core.h>
@@ -27,7 +28,7 @@ TEST(ImageRequirements, InfersImageTypeFromExtentWhenUnspecified) {
         const auto imageIndex = builder.addResource("image", requirements, detail::Resource::Role::Input);
         const auto workload = builder.finish();
 
-        const auto view = workload.resource(imageIndex).requirements();
+        const auto view = getResource(workload, imageIndex).requirements();
         const auto image = view.asImage();
         EXPECT_EQ(image.imageType(), depth > 1 ? vk::ImageType::e3D : vk::ImageType::e2D);
         EXPECT_EQ(image.extent(), requirements.image.extent);
@@ -54,7 +55,7 @@ TEST(ImageRequirements, SizesOnlySimpleFormatsAsTightlyPackedTexels) {
         detail::WorkloadBuilder builder;
         const auto imageIndex = builder.addResource("image", requirements, detail::Resource::Role::Input);
         const auto workload = builder.finish();
-        EXPECT_EQ(workload.resource(imageIndex).requirements().byteSize(), testCase.expectedByteSize);
+        EXPECT_EQ(getResource(workload, imageIndex).requirements().byteSize(), testCase.expectedByteSize);
     }
 }
 
@@ -90,7 +91,7 @@ TEST(ImageRequirements, DerivesDefaultImageSubresourceRangeFromFormat) {
             const auto imageIndex = builder.addResource("image", requirements, detail::Resource::Role::Input);
             const auto workload = builder.finish();
 
-            const auto range = workload.resource(imageIndex).requirements().asImage().requiredSubresourceRange();
+            const auto range = getResource(workload, imageIndex).requirements().asImage().requiredSubresourceRange();
             const auto expectedAspects = sampled ? testCase.sampledAspects : testCase.storageAspects;
             EXPECT_EQ(range, vk::ImageSubresourceRange(expectedAspects, 0, 1, 0, 1));
         }

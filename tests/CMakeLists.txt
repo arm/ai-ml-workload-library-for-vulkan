@@ -36,6 +36,7 @@ set(ML_WORKLOAD_LIB_TEST_SOURCES
     test_status.hpp
     test_vulkan_fixture.hpp
     test_vulkan_resources.hpp
+    test_workload.hpp
 )
 
 if(ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT)

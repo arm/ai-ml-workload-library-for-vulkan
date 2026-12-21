@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "test_standalone_data_graph_utils.hpp"
+#include "test_workload.hpp"
 
 #include "internal/graph_constants.hpp"
 #include "internal/workload_impl.hpp"
@@ -62,7 +63,7 @@ TEST(StandaloneDataGraphWorkload, ExposesTensorResourcesAndExecutableMetadata) {
     EXPECT_EQ(outputBinding.resourceIndex, 1);
     EXPECT_EQ(outputBinding.access, ResourceAccess::Write);
 
-    const auto input = workload.resource(0);
+    const auto input = getResource(workload, 0);
     const auto inputRequirements = input.requirements();
     EXPECT_EQ(input.index(), 0);
     EXPECT_EQ(input.name(), "input");
@@ -81,7 +82,7 @@ TEST(StandaloneDataGraphWorkload, ExposesTensorResourcesAndExecutableMetadata) {
     EXPECT_FALSE(inputRequirements.asTensor().scaleFormat());
     EXPECT_TRUE(inputRequirements.asTensor().scaleShape().empty());
 
-    const auto output = workload.resource(1);
+    const auto output = getResource(workload, 1);
     EXPECT_EQ(output.name(), "output");
     EXPECT_EQ(output.access(), ResourceAccess::Write);
     EXPECT_EQ(output.requirements().kind(), ResourceKind::Tensor);
@@ -133,8 +134,8 @@ TEST(StandaloneDataGraphWorkload, HidesConstantsFromPublicResources) {
 
     ASSERT_EQ(workload.executableCount(), 1);
     EXPECT_EQ(workload.resourceCount(), 2);
-    EXPECT_EQ(workload.resource(0).name(), "input");
-    EXPECT_EQ(workload.resource(1).name(), "output");
+    EXPECT_EQ(getResource(workload, 0).name(), "input");
+    EXPECT_EQ(getResource(workload, 1).name(), "output");
     EXPECT_EQ(workload.executable(0).interfaceDescriptorBindingCount(), 2);
     const auto &state = workloadImpl(workload);
     mlsdk::workloadlib::detail::DataGraphPipelineCreateStorage storage;
@@ -153,7 +154,7 @@ TEST(StandaloneDataGraphWorkload, HidesConstantsFromPublicResources) {
 TEST(StandaloneDataGraphWorkload, RejectsMismatchedResourceRequirementViews) {
     auto workload = Workload::fromDataGraph(makeMaxpoolDescription());
 
-    const auto requirements = workload.resource(0).requirements();
+    const auto requirements = getResource(workload, 0).requirements();
 
     EXPECT_NO_THROW((void)requirements.asTensor());
     EXPECT_THROW((void)requirements.asBuffer(), std::runtime_error);
@@ -206,7 +207,7 @@ TEST(StandaloneDataGraphWorkload, ReportsScaledTensorAndConstantRequirements) {
         auto workload = Workload::fromDataGraph(std::move(description));
         ASSERT_EQ(workload.resourceCount(), 1u);
         EXPECT_EQ(workload.executable(0).interfaceDescriptorBindingCount(), 1u);
-        const auto resource = workload.resource(0).requirements();
+        const auto resource = getResource(workload, 0).requirements();
         EXPECT_EQ(resource.format(), vk::Format::eR8SfloatFpencodingFloat8E4M3ARM);
         const auto tensor = resource.asTensor();
         EXPECT_EQ(tensor.scaleFormat(), TensorScaleFormat::E8M0);
@@ -277,7 +278,7 @@ TEST(StandaloneDataGraphWorkload, PreservesUnresolvedScaledTensorDimensions) {
         requirements = tensorRequirements(vk::Format::eR8SfloatFpencodingFloat8E4M3ARM, shape);
         requirements.tensor.scaledTensorConfig = ScaledTensorConfig{{16}, TensorScaleFormat::E8M0};
         const auto workload = Workload::fromDataGraph(std::move(description));
-        const auto reported = workload.resource(0).requirements();
+        const auto reported = getResource(workload, 0).requirements();
         EXPECT_EQ(reported.elementCount(), 0u);
         EXPECT_EQ(reported.byteSize(), 0u);
         const auto scaleShape = reported.asTensor().scaleShape();

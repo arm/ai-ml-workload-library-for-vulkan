@@ -13,6 +13,7 @@
 #include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 #include "test_vulkan_resources.hpp"
+#include "test_workload.hpp"
 
 #include "internal/workload_builder.hpp"
 
@@ -419,9 +420,9 @@ TEST_F(ComposedSessionExecutionTest, RecordRepeatedImageTensorRoundTrips) {
     const Buffer firstOutput(physicalDevice, device, elements * sizeof(int32_t));
     const Buffer secondOutput(physicalDevice, device, elements * sizeof(int32_t));
     auto bindings = session.createBindingSet();
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(0), {*inputBuffer.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(1), {*firstOutput.buffer}));
-    ASSERT_SUCCESS(bindings.bindBuffer(workload.resource(2), {*secondOutput.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 0), {*inputBuffer.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 1), {*firstOutput.buffer}));
+    ASSERT_SUCCESS(bindings.bindBuffer(getResource(workload, 2), {*secondOutput.buffer}));
     auto execution = session.prepare(bindings);
     for (const uint32_t seed : {7U, 23U}) {
         const auto input = makeMaxpoolInput(inputShape, seed);
@@ -470,12 +471,12 @@ TEST_F(ComposedSessionExecutionTest, RecordTwoSagWorkloadsWithAppTensorHandoff) 
     ASSERT_SUCCESS(secondSession.configure());
 
     auto firstBindings = firstSession.createBindingSet();
-    ASSERT_SUCCESS(firstBindings.bindTensor(firstSag.resource(0), TensorBindingInfo{*inputTensor.tensor}));
-    ASSERT_SUCCESS(firstBindings.bindTensor(firstSag.resource(1), TensorBindingInfo{*intermediateTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(getResource(firstSag, 0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(getResource(firstSag, 1), TensorBindingInfo{*intermediateTensor.tensor}));
 
     auto secondBindings = secondSession.createBindingSet();
-    ASSERT_SUCCESS(secondBindings.bindTensor(secondSag.resource(0), TensorBindingInfo{*intermediateTensor.tensor}));
-    ASSERT_SUCCESS(secondBindings.bindTensor(secondSag.resource(1), TensorBindingInfo{*outputTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(getResource(secondSag, 0), TensorBindingInfo{*intermediateTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(getResource(secondSag, 1), TensorBindingInfo{*outputTensor.tensor}));
 
     auto firstExecution = firstSession.prepare(firstBindings);
     auto secondExecution = secondSession.prepare(secondBindings);
@@ -520,12 +521,12 @@ TEST_F(ComposedSessionExecutionTest, RecordTwoSagWorkloadsRepeatedDifferentInput
     ASSERT_SUCCESS(secondSession.configure());
 
     auto firstBindings = firstSession.createBindingSet();
-    ASSERT_SUCCESS(firstBindings.bindTensor(firstSag.resource(0), TensorBindingInfo{*inputTensor.tensor}));
-    ASSERT_SUCCESS(firstBindings.bindTensor(firstSag.resource(1), TensorBindingInfo{*intermediateTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(getResource(firstSag, 0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(firstBindings.bindTensor(getResource(firstSag, 1), TensorBindingInfo{*intermediateTensor.tensor}));
 
     auto secondBindings = secondSession.createBindingSet();
-    ASSERT_SUCCESS(secondBindings.bindTensor(secondSag.resource(0), TensorBindingInfo{*intermediateTensor.tensor}));
-    ASSERT_SUCCESS(secondBindings.bindTensor(secondSag.resource(1), TensorBindingInfo{*outputTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(getResource(secondSag, 0), TensorBindingInfo{*intermediateTensor.tensor}));
+    ASSERT_SUCCESS(secondBindings.bindTensor(getResource(secondSag, 1), TensorBindingInfo{*outputTensor.tensor}));
 
     auto firstExecution = firstSession.prepare(firstBindings);
     auto secondExecution = secondSession.prepare(secondBindings);
@@ -595,14 +596,14 @@ TEST_F(ComposedSessionExecutionTest, RecordTwoSacWorkloadsWithAppBufferHandoff) 
     ASSERT_SUCCESS(secondSession.configure());
 
     auto firstBindings = firstSession.createBindingSet();
-    ASSERT_SUCCESS(firstBindings.bindBuffer(firstSac.resource(0), BufferBindingInfo{*lhsBuffer.buffer}));
-    ASSERT_SUCCESS(firstBindings.bindBuffer(firstSac.resource(1), BufferBindingInfo{*rhsBuffer.buffer}));
-    ASSERT_SUCCESS(firstBindings.bindBuffer(firstSac.resource(2), BufferBindingInfo{*intermediateBuffer.buffer}));
+    ASSERT_SUCCESS(firstBindings.bindBuffer(getResource(firstSac, 0), BufferBindingInfo{*lhsBuffer.buffer}));
+    ASSERT_SUCCESS(firstBindings.bindBuffer(getResource(firstSac, 1), BufferBindingInfo{*rhsBuffer.buffer}));
+    ASSERT_SUCCESS(firstBindings.bindBuffer(getResource(firstSac, 2), BufferBindingInfo{*intermediateBuffer.buffer}));
 
     auto secondBindings = secondSession.createBindingSet();
-    ASSERT_SUCCESS(secondBindings.bindBuffer(secondSac.resource(0), BufferBindingInfo{*intermediateBuffer.buffer}));
-    ASSERT_SUCCESS(secondBindings.bindBuffer(secondSac.resource(1), BufferBindingInfo{*zeroBuffer.buffer}));
-    ASSERT_SUCCESS(secondBindings.bindBuffer(secondSac.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+    ASSERT_SUCCESS(secondBindings.bindBuffer(getResource(secondSac, 0), BufferBindingInfo{*intermediateBuffer.buffer}));
+    ASSERT_SUCCESS(secondBindings.bindBuffer(getResource(secondSac, 1), BufferBindingInfo{*zeroBuffer.buffer}));
+    ASSERT_SUCCESS(secondBindings.bindBuffer(getResource(secondSac, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto firstExecution = firstSession.prepare(firstBindings);
     auto secondExecution = secondSession.prepare(secondBindings);
@@ -673,25 +674,26 @@ TEST_F(ComposedSessionExecutionTest, RunSacFanOutDagFromOneSacOutputToTwoSacRead
     ASSERT_SUCCESS(secondReaderSession.configure());
 
     auto sourceBindings = sourceSession.createBindingSet();
-    ASSERT_SUCCESS(sourceBindings.bindBuffer(sourceSac.resource(0), BufferBindingInfo{*sourceSacLhsBuffer.buffer}));
-    ASSERT_SUCCESS(sourceBindings.bindBuffer(sourceSac.resource(1), BufferBindingInfo{*sourceSacRhsBuffer.buffer}));
-    ASSERT_SUCCESS(sourceBindings.bindBuffer(sourceSac.resource(2), BufferBindingInfo{*sourceSacOutputBuffer.buffer}));
+    ASSERT_SUCCESS(sourceBindings.bindBuffer(getResource(sourceSac, 0), BufferBindingInfo{*sourceSacLhsBuffer.buffer}));
+    ASSERT_SUCCESS(sourceBindings.bindBuffer(getResource(sourceSac, 1), BufferBindingInfo{*sourceSacRhsBuffer.buffer}));
+    ASSERT_SUCCESS(
+        sourceBindings.bindBuffer(getResource(sourceSac, 2), BufferBindingInfo{*sourceSacOutputBuffer.buffer}));
 
     auto firstReaderBindings = firstReaderSession.createBindingSet();
+    ASSERT_SUCCESS(firstReaderBindings.bindBuffer(getResource(firstReaderSac, 0),
+                                                  BufferBindingInfo{*sourceSacOutputBuffer.buffer}));
+    ASSERT_SUCCESS(firstReaderBindings.bindBuffer(getResource(firstReaderSac, 1),
+                                                  BufferBindingInfo{*firstReaderSacRhsBuffer.buffer}));
     ASSERT_SUCCESS(
-        firstReaderBindings.bindBuffer(firstReaderSac.resource(0), BufferBindingInfo{*sourceSacOutputBuffer.buffer}));
-    ASSERT_SUCCESS(
-        firstReaderBindings.bindBuffer(firstReaderSac.resource(1), BufferBindingInfo{*firstReaderSacRhsBuffer.buffer}));
-    ASSERT_SUCCESS(
-        firstReaderBindings.bindBuffer(firstReaderSac.resource(2), BufferBindingInfo{*firstOutputBuffer.buffer}));
+        firstReaderBindings.bindBuffer(getResource(firstReaderSac, 2), BufferBindingInfo{*firstOutputBuffer.buffer}));
 
     auto secondReaderBindings = secondReaderSession.createBindingSet();
-    ASSERT_SUCCESS(
-        secondReaderBindings.bindBuffer(secondReaderSac.resource(0), BufferBindingInfo{*sourceSacOutputBuffer.buffer}));
-    ASSERT_SUCCESS(secondReaderBindings.bindBuffer(secondReaderSac.resource(1),
+    ASSERT_SUCCESS(secondReaderBindings.bindBuffer(getResource(secondReaderSac, 0),
+                                                   BufferBindingInfo{*sourceSacOutputBuffer.buffer}));
+    ASSERT_SUCCESS(secondReaderBindings.bindBuffer(getResource(secondReaderSac, 1),
                                                    BufferBindingInfo{*secondReaderSacRhsBuffer.buffer}));
-    ASSERT_SUCCESS(
-        secondReaderBindings.bindBuffer(secondReaderSac.resource(2), BufferBindingInfo{*secondOutputBuffer.buffer}));
+    ASSERT_SUCCESS(secondReaderBindings.bindBuffer(getResource(secondReaderSac, 2),
+                                                   BufferBindingInfo{*secondOutputBuffer.buffer}));
 
     auto sourceExecution = sourceSession.prepare(sourceBindings);
     auto firstReaderExecution = firstReaderSession.prepare(firstReaderBindings);
@@ -765,27 +767,27 @@ TEST_F(ComposedSessionExecutionTest, RunSacFanInDagFromTwoSacOutputsToOneSacRead
     ASSERT_SUCCESS(readerSession.configure());
 
     auto firstSourceBindings = firstSourceSession.createBindingSet();
-    ASSERT_SUCCESS(
-        firstSourceBindings.bindBuffer(firstSourceSac.resource(0), BufferBindingInfo{*firstSourceSacLhsBuffer.buffer}));
-    ASSERT_SUCCESS(
-        firstSourceBindings.bindBuffer(firstSourceSac.resource(1), BufferBindingInfo{*firstSourceSacRhsBuffer.buffer}));
-    ASSERT_SUCCESS(firstSourceBindings.bindBuffer(firstSourceSac.resource(2),
+    ASSERT_SUCCESS(firstSourceBindings.bindBuffer(getResource(firstSourceSac, 0),
+                                                  BufferBindingInfo{*firstSourceSacLhsBuffer.buffer}));
+    ASSERT_SUCCESS(firstSourceBindings.bindBuffer(getResource(firstSourceSac, 1),
+                                                  BufferBindingInfo{*firstSourceSacRhsBuffer.buffer}));
+    ASSERT_SUCCESS(firstSourceBindings.bindBuffer(getResource(firstSourceSac, 2),
                                                   BufferBindingInfo{*firstSourceSacOutputBuffer.buffer}));
 
     auto secondSourceBindings = secondSourceSession.createBindingSet();
-    ASSERT_SUCCESS(secondSourceBindings.bindBuffer(secondSourceSac.resource(0),
+    ASSERT_SUCCESS(secondSourceBindings.bindBuffer(getResource(secondSourceSac, 0),
                                                    BufferBindingInfo{*secondSourceSacLhsBuffer.buffer}));
-    ASSERT_SUCCESS(secondSourceBindings.bindBuffer(secondSourceSac.resource(1),
+    ASSERT_SUCCESS(secondSourceBindings.bindBuffer(getResource(secondSourceSac, 1),
                                                    BufferBindingInfo{*secondSourceSacRhsBuffer.buffer}));
-    ASSERT_SUCCESS(secondSourceBindings.bindBuffer(secondSourceSac.resource(2),
+    ASSERT_SUCCESS(secondSourceBindings.bindBuffer(getResource(secondSourceSac, 2),
                                                    BufferBindingInfo{*secondSourceSacOutputBuffer.buffer}));
 
     auto readerBindings = readerSession.createBindingSet();
     ASSERT_SUCCESS(
-        readerBindings.bindBuffer(readerSac.resource(0), BufferBindingInfo{*firstSourceSacOutputBuffer.buffer}));
+        readerBindings.bindBuffer(getResource(readerSac, 0), BufferBindingInfo{*firstSourceSacOutputBuffer.buffer}));
     ASSERT_SUCCESS(
-        readerBindings.bindBuffer(readerSac.resource(1), BufferBindingInfo{*secondSourceSacOutputBuffer.buffer}));
-    ASSERT_SUCCESS(readerBindings.bindBuffer(readerSac.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+        readerBindings.bindBuffer(getResource(readerSac, 1), BufferBindingInfo{*secondSourceSacOutputBuffer.buffer}));
+    ASSERT_SUCCESS(readerBindings.bindBuffer(getResource(readerSac, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto firstSourceExecution = firstSourceSession.prepare(firstSourceBindings);
     auto secondSourceExecution = secondSourceSession.prepare(secondSourceBindings);
@@ -867,19 +869,20 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacSequenceWithoutLibraryCompos
     ASSERT_SUCCESS(subtractSession.configure());
 
     auto addBindings = addSession.createBindingSet();
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(1), TensorBindingInfo{*secondInputTensor.tensor}));
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(2), TensorBindingInfo{*addOutputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 1), TensorBindingInfo{*secondInputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 2), TensorBindingInfo{*addOutputTensor.tensor}));
 
     auto graphBindings = graphSession.createBindingSet();
-    ASSERT_SUCCESS(graphBindings.bindTensor(vgfMaxpool.resource(0), TensorBindingInfo{*addOutputTensor.tensor}));
-    ASSERT_SUCCESS(graphBindings.bindTensor(vgfMaxpool.resource(1), TensorBindingInfo{*graphOutputTensor.tensor}));
+    ASSERT_SUCCESS(graphBindings.bindTensor(getResource(vgfMaxpool, 0), TensorBindingInfo{*addOutputTensor.tensor}));
+    ASSERT_SUCCESS(graphBindings.bindTensor(getResource(vgfMaxpool, 1), TensorBindingInfo{*graphOutputTensor.tensor}));
 
     auto subtractBindings = subtractSession.createBindingSet();
-    ASSERT_SUCCESS(subtractBindings.bindTensor(sacSubtract.resource(0), TensorBindingInfo{*graphOutputTensor.tensor}));
     ASSERT_SUCCESS(
-        subtractBindings.bindTensor(sacSubtract.resource(1), TensorBindingInfo{*subtractInputTensor.tensor}));
-    ASSERT_SUCCESS(subtractBindings.bindTensor(sacSubtract.resource(2), TensorBindingInfo{*outputTensor.tensor}));
+        subtractBindings.bindTensor(getResource(sacSubtract, 0), TensorBindingInfo{*graphOutputTensor.tensor}));
+    ASSERT_SUCCESS(
+        subtractBindings.bindTensor(getResource(sacSubtract, 1), TensorBindingInfo{*subtractInputTensor.tensor}));
+    ASSERT_SUCCESS(subtractBindings.bindTensor(getResource(sacSubtract, 2), TensorBindingInfo{*outputTensor.tensor}));
 
     auto addExecution = addSession.prepare(addBindings);
     auto graphExecution = graphSession.prepare(graphBindings);
@@ -960,19 +963,20 @@ TEST_F(ComposedSessionExecutionTest, RecordSacMultiSegmentVgfSacSequenceWithoutL
     ASSERT_SUCCESS(subtractSession.configure());
 
     auto addBindings = addSession.createBindingSet();
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(1), TensorBindingInfo{*secondInputTensor.tensor}));
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(2), TensorBindingInfo{*addOutputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 1), TensorBindingInfo{*secondInputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 2), TensorBindingInfo{*addOutputTensor.tensor}));
 
     auto graphBindings = graphSession.createBindingSet();
-    ASSERT_SUCCESS(graphBindings.bindTensor(vgfMaxpool.resource(0), TensorBindingInfo{*addOutputTensor.tensor}));
-    ASSERT_SUCCESS(graphBindings.bindTensor(vgfMaxpool.resource(1), TensorBindingInfo{*graphOutputTensor.tensor}));
+    ASSERT_SUCCESS(graphBindings.bindTensor(getResource(vgfMaxpool, 0), TensorBindingInfo{*addOutputTensor.tensor}));
+    ASSERT_SUCCESS(graphBindings.bindTensor(getResource(vgfMaxpool, 1), TensorBindingInfo{*graphOutputTensor.tensor}));
 
     auto subtractBindings = subtractSession.createBindingSet();
-    ASSERT_SUCCESS(subtractBindings.bindTensor(sacSubtract.resource(0), TensorBindingInfo{*graphOutputTensor.tensor}));
     ASSERT_SUCCESS(
-        subtractBindings.bindTensor(sacSubtract.resource(1), TensorBindingInfo{*subtractInputTensor.tensor}));
-    ASSERT_SUCCESS(subtractBindings.bindTensor(sacSubtract.resource(2), TensorBindingInfo{*outputTensor.tensor}));
+        subtractBindings.bindTensor(getResource(sacSubtract, 0), TensorBindingInfo{*graphOutputTensor.tensor}));
+    ASSERT_SUCCESS(
+        subtractBindings.bindTensor(getResource(sacSubtract, 1), TensorBindingInfo{*subtractInputTensor.tensor}));
+    ASSERT_SUCCESS(subtractBindings.bindTensor(getResource(sacSubtract, 2), TensorBindingInfo{*outputTensor.tensor}));
 
     auto addExecution = addSession.prepare(addBindings);
     auto graphExecution = graphSession.prepare(graphBindings);
@@ -1059,23 +1063,24 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSagSacSequenceWithoutLibraryCom
     ASSERT_SUCCESS(subtractSession.configure());
 
     auto addBindings = addSession.createBindingSet();
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(1), TensorBindingInfo{*secondInputTensor.tensor}));
-    ASSERT_SUCCESS(addBindings.bindTensor(sacAdd.resource(2), TensorBindingInfo{*sacAddOutputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 0), TensorBindingInfo{*firstInputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 1), TensorBindingInfo{*secondInputTensor.tensor}));
+    ASSERT_SUCCESS(addBindings.bindTensor(getResource(sacAdd, 2), TensorBindingInfo{*sacAddOutputTensor.tensor}));
 
     auto vgfBindings = vgfSession.createBindingSet();
-    ASSERT_SUCCESS(vgfBindings.bindTensor(vgfMaxpool.resource(0), TensorBindingInfo{*sacAddOutputTensor.tensor}));
-    ASSERT_SUCCESS(vgfBindings.bindTensor(vgfMaxpool.resource(1), TensorBindingInfo{*vgfOutputTensor.tensor}));
+    ASSERT_SUCCESS(vgfBindings.bindTensor(getResource(vgfMaxpool, 0), TensorBindingInfo{*sacAddOutputTensor.tensor}));
+    ASSERT_SUCCESS(vgfBindings.bindTensor(getResource(vgfMaxpool, 1), TensorBindingInfo{*vgfOutputTensor.tensor}));
 
     auto sagBindings = sagSession.createBindingSet();
-    ASSERT_SUCCESS(sagBindings.bindTensor(sagMaxpool.resource(0), TensorBindingInfo{*vgfOutputTensor.tensor}));
-    ASSERT_SUCCESS(sagBindings.bindTensor(sagMaxpool.resource(1), TensorBindingInfo{*sagOutputTensor.tensor}));
+    ASSERT_SUCCESS(sagBindings.bindTensor(getResource(sagMaxpool, 0), TensorBindingInfo{*vgfOutputTensor.tensor}));
+    ASSERT_SUCCESS(sagBindings.bindTensor(getResource(sagMaxpool, 1), TensorBindingInfo{*sagOutputTensor.tensor}));
 
     auto subtractBindings = subtractSession.createBindingSet();
-    ASSERT_SUCCESS(subtractBindings.bindTensor(sacSubtract.resource(0), TensorBindingInfo{*sagOutputTensor.tensor}));
     ASSERT_SUCCESS(
-        subtractBindings.bindTensor(sacSubtract.resource(1), TensorBindingInfo{*subtractInputTensor.tensor}));
-    ASSERT_SUCCESS(subtractBindings.bindTensor(sacSubtract.resource(2), TensorBindingInfo{*outputTensor.tensor}));
+        subtractBindings.bindTensor(getResource(sacSubtract, 0), TensorBindingInfo{*sagOutputTensor.tensor}));
+    ASSERT_SUCCESS(
+        subtractBindings.bindTensor(getResource(sacSubtract, 1), TensorBindingInfo{*subtractInputTensor.tensor}));
+    ASSERT_SUCCESS(subtractBindings.bindTensor(getResource(sacSubtract, 2), TensorBindingInfo{*outputTensor.tensor}));
 
     auto addExecution = addSession.prepare(addBindings);
     auto vgfExecution = vgfSession.prepare(vgfBindings);
@@ -1144,12 +1149,12 @@ TEST_F(ComposedSessionExecutionTest, RecordSagVgfSequenceWithoutLibraryCompositi
     ASSERT_SUCCESS(vgfSession.configure());
 
     auto sagBindings = sagSession.createBindingSet();
-    ASSERT_SUCCESS(sagBindings.bindTensor(sagMaxpool.resource(0), TensorBindingInfo{*inputTensor.tensor}));
-    ASSERT_SUCCESS(sagBindings.bindTensor(sagMaxpool.resource(1), TensorBindingInfo{*intermediateTensor.tensor}));
+    ASSERT_SUCCESS(sagBindings.bindTensor(getResource(sagMaxpool, 0), TensorBindingInfo{*inputTensor.tensor}));
+    ASSERT_SUCCESS(sagBindings.bindTensor(getResource(sagMaxpool, 1), TensorBindingInfo{*intermediateTensor.tensor}));
 
     auto vgfBindings = vgfSession.createBindingSet();
-    ASSERT_SUCCESS(vgfBindings.bindTensor(vgfMaxpool.resource(0), TensorBindingInfo{*intermediateTensor.tensor}));
-    ASSERT_SUCCESS(vgfBindings.bindTensor(vgfMaxpool.resource(1), TensorBindingInfo{*outputTensor.tensor}));
+    ASSERT_SUCCESS(vgfBindings.bindTensor(getResource(vgfMaxpool, 0), TensorBindingInfo{*intermediateTensor.tensor}));
+    ASSERT_SUCCESS(vgfBindings.bindTensor(getResource(vgfMaxpool, 1), TensorBindingInfo{*outputTensor.tensor}));
 
     auto sagExecution = sagSession.prepare(sagBindings);
     auto vgfExecution = vgfSession.prepare(vgfBindings);
@@ -1221,20 +1226,21 @@ TEST_F(ComposedSessionExecutionTest, RecordSacVgfSacBufferSequenceWithoutLibrary
     ASSERT_SUCCESS(secondSacSession.configure());
 
     auto firstSacBindings = firstSacSession.createBindingSet();
-    ASSERT_SUCCESS(firstSacBindings.bindBuffer(firstSac.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}));
-    ASSERT_SUCCESS(firstSacBindings.bindBuffer(firstSac.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}));
-    ASSERT_SUCCESS(firstSacBindings.bindBuffer(firstSac.resource(2), BufferBindingInfo{*firstSacOutputBuffer.buffer}));
+    ASSERT_SUCCESS(firstSacBindings.bindBuffer(getResource(firstSac, 0), BufferBindingInfo{*firstInputBuffer.buffer}));
+    ASSERT_SUCCESS(firstSacBindings.bindBuffer(getResource(firstSac, 1), BufferBindingInfo{*secondInputBuffer.buffer}));
+    ASSERT_SUCCESS(
+        firstSacBindings.bindBuffer(getResource(firstSac, 2), BufferBindingInfo{*firstSacOutputBuffer.buffer}));
 
     auto vgfBindings = vgfSession.createBindingSet();
-    ASSERT_SUCCESS(vgfBindings.bindBuffer(vgfAdd.resource(0), BufferBindingInfo{*firstSacOutputBuffer.buffer}));
-    ASSERT_SUCCESS(vgfBindings.bindBuffer(vgfAdd.resource(1), BufferBindingInfo{*vgfSecondInputBuffer.buffer}));
-    ASSERT_SUCCESS(vgfBindings.bindBuffer(vgfAdd.resource(2), BufferBindingInfo{*vgfOutputBuffer.buffer}));
+    ASSERT_SUCCESS(vgfBindings.bindBuffer(getResource(vgfAdd, 0), BufferBindingInfo{*firstSacOutputBuffer.buffer}));
+    ASSERT_SUCCESS(vgfBindings.bindBuffer(getResource(vgfAdd, 1), BufferBindingInfo{*vgfSecondInputBuffer.buffer}));
+    ASSERT_SUCCESS(vgfBindings.bindBuffer(getResource(vgfAdd, 2), BufferBindingInfo{*vgfOutputBuffer.buffer}));
 
     auto secondSacBindings = secondSacSession.createBindingSet();
-    ASSERT_SUCCESS(secondSacBindings.bindBuffer(secondSac.resource(0), BufferBindingInfo{*vgfOutputBuffer.buffer}));
+    ASSERT_SUCCESS(secondSacBindings.bindBuffer(getResource(secondSac, 0), BufferBindingInfo{*vgfOutputBuffer.buffer}));
     ASSERT_SUCCESS(
-        secondSacBindings.bindBuffer(secondSac.resource(1), BufferBindingInfo{*secondSacSecondInputBuffer.buffer}));
-    ASSERT_SUCCESS(secondSacBindings.bindBuffer(secondSac.resource(2), BufferBindingInfo{*outputBuffer.buffer}));
+        secondSacBindings.bindBuffer(getResource(secondSac, 1), BufferBindingInfo{*secondSacSecondInputBuffer.buffer}));
+    ASSERT_SUCCESS(secondSacBindings.bindBuffer(getResource(secondSac, 2), BufferBindingInfo{*outputBuffer.buffer}));
 
     auto firstSacExecution = firstSacSession.prepare(firstSacBindings);
     auto vgfExecution = vgfSession.prepare(vgfBindings);

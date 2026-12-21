@@ -4,6 +4,7 @@
  */
 
 #include "mlworkloadlib/workload.hpp"
+#include "test_workload.hpp"
 
 #include <gtest/gtest.h>
 
@@ -11,6 +12,7 @@
 
 namespace {
 using namespace mlsdk::workloadlib;
+using test::getResource;
 using Role = OpticalFlowRole;
 
 OpticalFlowDescription makeDescription() {
@@ -31,10 +33,10 @@ TEST(OpticalFlowWorkload, ExposesRequiredImageRoles) {
     EXPECT_FALSE(workload.executable(0).hasModule());
 
     ASSERT_EQ(workload.resourceCount(), 3u);
-    EXPECT_EQ(workload.resource(Role::TemplateImage).name(), "templateImage");
-    EXPECT_EQ(workload.resource(Role::TemplateImage).requirements().format(), desc.imageFormat);
-    EXPECT_EQ(workload.resource(Role::SearchImage).name(), "searchImage");
-    EXPECT_EQ(workload.resource(Role::OutputFlow).access(), ResourceAccess::Write);
+    EXPECT_EQ(getResource(workload, Role::TemplateImage).name(), "templateImage");
+    EXPECT_EQ(getResource(workload, Role::TemplateImage).requirements().format(), desc.imageFormat);
+    EXPECT_EQ(getResource(workload, Role::SearchImage).name(), "searchImage");
+    EXPECT_EQ(getResource(workload, Role::OutputFlow).access(), ResourceAccess::Write);
     EXPECT_THROW(workload.resource(Role::HintMotionVectors), std::runtime_error);
     EXPECT_THROW(workload.resource(Role::OutputCost), std::runtime_error);
 }
@@ -44,7 +46,7 @@ TEST(OpticalFlowWorkload, ExposesCostWithoutRequiringHints) {
     desc.costFormat = vk::Format::eR16Uint;
     auto workload = Workload::fromOpticalFlow(desc);
     ASSERT_EQ(workload.resourceCount(), 4u);
-    EXPECT_EQ(workload.resource(Role::OutputCost).requirements().format(), *desc.costFormat);
+    EXPECT_EQ(getResource(workload, Role::OutputCost).requirements().format(), *desc.costFormat);
     EXPECT_THROW(workload.resource(Role::HintMotionVectors), std::runtime_error);
 }
 
@@ -54,8 +56,8 @@ TEST(OpticalFlowWorkload, RoundsUpFlowAndHintExtentsWithoutOverflow) {
     desc.enableHints = true;
     auto workload = Workload::fromOpticalFlow(desc);
     const vk::Extent3D expected{1u << 30, 17, 1};
-    EXPECT_EQ(workload.resource(Role::OutputFlow).requirements().asImage().extent(), expected);
-    EXPECT_EQ(workload.resource(Role::HintMotionVectors).requirements().asImage().extent(), expected);
+    EXPECT_EQ(getResource(workload, Role::OutputFlow).requirements().asImage().extent(), expected);
+    EXPECT_EQ(getResource(workload, Role::HintMotionVectors).requirements().asImage().extent(), expected);
 }
 
 } // namespace
