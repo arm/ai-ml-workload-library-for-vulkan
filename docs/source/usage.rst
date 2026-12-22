@@ -195,11 +195,20 @@ non-identical overlapping ranges.
 Executable module replacement
 -----------------------------
 
+Check the returned ``Status`` from both ``Session::bindModule()`` overloads and
+``Session::bindDataGraphBinary()`` before configuring the session. A failed
+update preserves any previous binding. Once the session or its shared
+pipelines have been configured, binding returns ``Status::InvalidState``.
+
 Bind replacement code with
 ``Session::bindModule(workload.executable(index), implementation)`` before
 pipeline compilation. This overrides embedded code and placeholder bindings for
 that executable, allowing steps sharing a module to use different
 implementations. The original workload remains unchanged.
+Graph executables require SPIR-V™ replacements. This also applies to a
+placeholder used by any graph executable. For compute executables, binding
+GLSL or HLSL returns ``Status::Unsupported`` if no compiler was supplied
+through ``SessionOptions::sourceCompiler``.
 
 Set ``implementation.entryPoint`` when the replacement uses a different entry
 point. Omitting it preserves the workload's entry point; an explicit empty name
@@ -214,7 +223,8 @@ description's ``entryPoint``.
 
 Replacement code must retain the descriptor interface and be compatible with
 the effective push-constant layout. An executable cannot have both a module
-replacement and a data-graph binary.
+replacement and a data-graph binary. A graph using a binary cannot have
+tensor stride overrides on any of its bound resources.
 
 Supply replacements before the first successful shared compilation; see
 :ref:`wl-architecture-compilation` for binding and reuse restrictions.
@@ -429,7 +439,9 @@ This allows replacement code to use push constants absent from the VGF:
 .. code-block:: cpp
 
    auto executable = workload.executable(0);
-   session.bindModule(executable, implementation);
+   if (const auto status = session.bindModule(executable, implementation); status != Status::Success) {
+       return status;
+   }
    session.setPushConstantSize(executable, 40);
    session.configure();
 

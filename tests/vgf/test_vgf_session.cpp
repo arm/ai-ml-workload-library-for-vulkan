@@ -858,7 +858,7 @@ TEST_F(VgfSessionExecutionTest, RunComputeShaderSegmentWithBoundPlaceholderModul
     implementation.entryPoint = "add_values";
 
     Session session(context, workload);
-    session.bindModule(workload.placeholderModule(0), std::move(implementation));
+    ASSERT_SUCCESS(session.bindModule(workload.placeholderModule(0), std::move(implementation)));
     session.configure();
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 3);
@@ -961,14 +961,14 @@ TEST_F(VgfSessionExecutionTest, ExecutableModuleReplacementKeepsSharedModuleStep
         return implementation;
     };
     // Rebinding changes only the selected executable; the later fallback must not override it.
-    session.bindModule(workload.executable(0), makeImplementation(false));
-    session.bindModule(workload.executable(0), makeImplementation(true));
-    session.bindModule(workload.placeholderModule(0), makeImplementation(false));
+    ASSERT_SUCCESS(session.bindModule(workload.executable(0), makeImplementation(false)));
+    ASSERT_SUCCESS(session.bindModule(workload.executable(0), makeImplementation(true)));
+    ASSERT_SUCCESS(session.bindModule(workload.placeholderModule(0), makeImplementation(false)));
     EXPECT_EQ(workload.executable(0).module().index(), workload.executable(1).module().index());
     EXPECT_TRUE(workload.executable(0).module().requiresImplementation());
     EXPECT_EQ(workload.executable(0).module().entryPoint(), "main");
     session.configure();
-    EXPECT_THROW(session.bindModule(workload.executable(0), makeImplementation(true)), std::runtime_error);
+    EXPECT_EQ(session.bindModule(workload.executable(0), makeImplementation(true)), Status::InvalidState);
 
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
@@ -1046,11 +1046,25 @@ TEST_F(VgfSessionExecutionTest, ExecutableModuleReplacementRejectsInvalidInputs)
     ModuleImplementation implementation;
     implementation.codeKind = ModuleCodeKind::Spirv;
     implementation.spirv = assembleAddInt32BuffersSpirv();
-    EXPECT_THROW(session.bindModule(otherWorkload.executable(0), implementation), std::runtime_error);
-    EXPECT_THROW(session.bindModule(workload.executable(0), {}), std::runtime_error);
+    EXPECT_EQ(session.bindModule(otherWorkload.executable(0), implementation), Status::InvalidArgument);
+    EXPECT_EQ(session.bindModule(otherWorkload.placeholderModule(0), implementation), Status::InvalidArgument);
+    EXPECT_EQ(session.bindModule(*workload.executables().end(), implementation), Status::OutOfRange);
+    EXPECT_EQ(session.bindModule(workload.executable(0), {}), Status::InvalidArgument);
     ModuleImplementation empty;
     empty.codeKind = ModuleCodeKind::Spirv;
-    EXPECT_THROW(session.bindModule(workload.executable(0), empty), std::runtime_error);
+    EXPECT_EQ(session.bindModule(workload.executable(0), empty), Status::InvalidArgument);
+    empty.codeKind = ModuleCodeKind::Glsl;
+    EXPECT_EQ(session.bindModule(workload.placeholderModule(0), empty), Status::InvalidArgument);
+    ASSERT_SUCCESS(session.bindModule(workload.placeholderModule(0), implementation));
+    ModuleImplementation source;
+    source.source = "void main() {}";
+    source.codeKind = ModuleCodeKind::Glsl;
+    EXPECT_EQ(session.bindModule(workload.placeholderModule(0), source), Status::Unsupported);
+    source.codeKind = ModuleCodeKind::Hlsl;
+    EXPECT_EQ(session.bindModule(workload.executable(0), source), Status::Unsupported);
+    implementation.entryPoint = "";
+    EXPECT_EQ(session.bindModule(workload.placeholderModule(0), implementation), Status::InvalidArgument);
+    session.configure();
 }
 
 TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRetriesAfterFailedConfigure) {
@@ -1072,7 +1086,7 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRetriesAfterFailedConfigu
     ModuleImplementation implementation;
     implementation.codeKind = ModuleCodeKind::Spirv;
     implementation.spirv = assembleSpecializationAddInt32BuffersSpirv();
-    session.bindModule(workload.placeholderModule(0), std::move(implementation));
+    ASSERT_SUCCESS(session.bindModule(workload.placeholderModule(0), std::move(implementation)));
     session.configure();
     EXPECT_EQ(session.pushConstantSize(workload.executable(0)), 8u);
 
@@ -1117,19 +1131,18 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRejectsPendingModuleBindi
             implementation.codeKind = ModuleCodeKind::Spirv;
             implementation.spirv = std::move(code);
             if (executableBinding) {
-                session.bindModule(workload.executable(0), std::move(implementation));
-            } else {
-                session.bindModule(workload.placeholderModule(0), std::move(implementation));
+                return session.bindModule(workload.executable(0), std::move(implementation));
             }
+            return session.bindModule(workload.placeholderModule(0), std::move(implementation));
         };
 
         Session preboundSession(context, workload, compiledExecution);
-        bindModule(preboundSession, spirv);
+        ASSERT_SUCCESS(bindModule(preboundSession, spirv));
         {
             Session firstSession(context, workload, compiledExecution);
-            bindModule(firstSession, spirv);
+            ASSERT_SUCCESS(bindModule(firstSession, spirv));
             firstSession.configure();
-            EXPECT_THROW(bindModule(firstSession, spirv), std::runtime_error);
+            EXPECT_EQ(bindModule(firstSession, spirv), Status::InvalidState);
         }
 
         try {
@@ -1146,12 +1159,7 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRejectsPendingModuleBindi
         EXPECT_TRUE(unboundSession.specializationInfo(workload.executable(0)).empty());
 
         Session lateBindingSession(context, workload, compiledExecution);
-        try {
-            bindModule(lateBindingSession, spirv);
-            FAIL() << "Late module binding was accepted";
-        } catch (const std::runtime_error &error) {
-            EXPECT_STREQ("Compilation inputs cannot be rebound after compiled execution is configured", error.what());
-        }
+        EXPECT_EQ(bindModule(lateBindingSession, spirv), Status::InvalidState);
         EXPECT_NO_THROW(lateBindingSession.configure());
     }
 }
@@ -1179,7 +1187,7 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRejectsPendingSpecializat
             ModuleImplementation implementation;
             implementation.codeKind = ModuleCodeKind::Spirv;
             implementation.spirv = assembleAddInt32BuffersSpirv();
-            firstSession.bindModule(workload.placeholderModule(0), std::move(implementation));
+            ASSERT_SUCCESS(firstSession.bindModule(workload.placeholderModule(0), std::move(implementation)));
             firstSession.setSpecializationInfo(step, testCase.compiled);
             firstSession.configure();
             EXPECT_THROW(firstSession.setSpecializationInfo(step, testCase.compiled), std::runtime_error);
@@ -1233,7 +1241,7 @@ TEST_F(VgfSessionExecutionTest, SharedCompiledExecutionRejectsPendingPushConstan
             ModuleImplementation implementation;
             implementation.codeKind = ModuleCodeKind::Spirv;
             implementation.spirv = assembleAddInt32BuffersSpirv();
-            first.bindModule(step, std::move(implementation));
+            ASSERT_SUCCESS(first.bindModule(step, std::move(implementation)));
             first.configure();
             EXPECT_EQ(first.pushConstantSize(step), sizes.second);
             EXPECT_THROW(first.setPushConstantSize(step, sizes.second), std::runtime_error);
@@ -1266,7 +1274,7 @@ TEST_F(VgfSessionExecutionTest, SuppliesMissingPushConstantLayout) {
     ModuleImplementation implementation;
     implementation.codeKind = ModuleCodeKind::Spirv;
     implementation.spirv = assembleWritePushConstantSpirv(36);
-    session.bindModule(step, std::move(implementation));
+    ASSERT_SUCCESS(session.bindModule(step, std::move(implementation)));
     session.setPushConstantSize(step, 40);
     session.configure();
     EXPECT_EQ(step.pushConstantSize(), 0u);
@@ -2545,10 +2553,12 @@ TEST(VgfDataGraphBinary, SelectsPipelinesFromSharedBinary) {
     const std::array<uint8_t, 2> firstSelector = {17, 34};
     const std::array<uint8_t, 2> secondSelector = {51, 68};
 
-    EXPECT_NO_THROW(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ApplicationBacked,
-                                                {secondSelector.data(), secondSelector.size()}, 1));
-    EXPECT_NO_THROW(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ImplementationManaged,
-                                                {firstSelector.data(), firstSelector.size()}));
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ApplicationBacked,
+                                          {secondSelector.data(), secondSelector.size()}, 1),
+              Status::Success);
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ImplementationManaged,
+                                          {firstSelector.data(), firstSelector.size()}),
+              Status::Success);
 }
 
 TEST(VgfDataGraphBinary, RejectsComputeAndInvalidIndices) {
@@ -2558,11 +2568,11 @@ TEST(VgfDataGraphBinary, RejectsComputeAndInvalidIndices) {
     auto context = vulkan.wrap();
     Session session(context, workload);
 
-    EXPECT_NO_THROW(session.bindDataGraphBinary(validBinary));
-    EXPECT_THROW(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ImplementationManaged, {}, 1),
-                 std::runtime_error);
-    EXPECT_THROW(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ImplementationManaged, {}, 2),
-                 std::runtime_error);
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary), Status::Success);
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ImplementationManaged, {}, 1),
+              Status::InvalidArgument);
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary, DataGraphBinaryStorageMode::ImplementationManaged, {}, 2),
+              Status::OutOfRange);
 }
 
 TEST(VgfDataGraphBinary, PreservesPlaceholderComputeBinding) {
@@ -2576,16 +2586,16 @@ TEST(VgfDataGraphBinary, PreservesPlaceholderComputeBinding) {
         ModuleImplementation implementation;
         implementation.codeKind = ModuleCodeKind::Spirv;
         implementation.spirv = assembleAddInt32BuffersSpirv();
-        session.bindModule(workload.placeholderModule(1), std::move(implementation));
+        return session.bindModule(workload.placeholderModule(1), std::move(implementation));
     };
 
     Session moduleFirst(context, workload);
-    bindComputeModule(moduleFirst);
-    EXPECT_NO_THROW(moduleFirst.bindDataGraphBinary(validBinary));
+    ASSERT_SUCCESS(bindComputeModule(moduleFirst));
+    EXPECT_EQ(moduleFirst.bindDataGraphBinary(validBinary), Status::Success);
 
     Session binaryFirst(context, workload);
-    binaryFirst.bindDataGraphBinary(validBinary);
-    EXPECT_NO_THROW(bindComputeModule(binaryFirst));
+    ASSERT_SUCCESS(binaryFirst.bindDataGraphBinary(validBinary));
+    EXPECT_EQ(bindComputeModule(binaryFirst), Status::Success);
 }
 
 TEST(VgfDataGraphBinary, RejectsGraphConstantsForSelectedSegment) {
@@ -2596,6 +2606,6 @@ TEST(VgfDataGraphBinary, RejectsGraphConstantsForSelectedSegment) {
     auto context = vulkan.wrap();
     Session session(context, workload);
 
-    EXPECT_THROW(session.bindDataGraphBinary(validBinary), std::runtime_error);
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary), Status::InvalidArgument);
 }
 #endif

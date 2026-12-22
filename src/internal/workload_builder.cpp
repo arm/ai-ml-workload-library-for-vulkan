@@ -138,39 +138,47 @@ bool isPublicRole(Resource::Role role) { return role == Resource::Role::Input ||
  * Module metadata
  *******************************************************************************/
 
-Module moduleFromImplementation(ModuleImplementation implementation, std::string name, std::string entryPoint) {
+Status moduleFromImplementation(ModuleImplementation implementation, std::string name, std::string entryPoint,
+                                Module &module, std::string *diagnostic) {
+    const auto invalid = [&](const char *reason) {
+        if (diagnostic) {
+            *diagnostic = "Workload module '" + name + "' " + reason;
+        }
+        return Status::InvalidArgument;
+    };
     if (implementation.entryPoint) {
         if (implementation.entryPoint->empty()) {
-            throw std::runtime_error("Workload module '" + name + "' entry point must not be empty");
+            return invalid("entry point must not be empty");
         }
         entryPoint = std::move(*implementation.entryPoint);
     }
     switch (implementation.codeKind) {
     case ModuleCodeKind::Spirv:
         if (implementation.spirv.empty()) {
-            throw std::runtime_error("Workload module '" + name + "' SPIR-V code must not be empty");
+            return invalid("SPIR-V code must not be empty");
         }
         break;
     case ModuleCodeKind::Glsl:
     case ModuleCodeKind::Hlsl:
         if (implementation.source.empty()) {
-            throw std::runtime_error("Workload module '" + name + "' source code must not be empty");
+            return invalid("source code must not be empty");
         }
         break;
     case ModuleCodeKind::ExternalDataGraphBinary:
     case ModuleCodeKind::Missing:
         break;
+    default:
+        return invalid("has an invalid code kind");
     }
 
-    Module workloadModule;
-    workloadModule.name = std::move(name);
-    workloadModule.entryPoint = std::move(entryPoint);
-    workloadModule.codeKind = implementation.codeKind;
-    workloadModule.code = std::move(implementation.spirv);
-    workloadModule.source = std::move(implementation.source);
-    workloadModule.buildOptions = std::move(implementation.buildOptions);
-    workloadModule.includeDirs = std::move(implementation.includeDirs);
-    return workloadModule;
+    module.name = std::move(name);
+    module.entryPoint = std::move(entryPoint);
+    module.codeKind = implementation.codeKind;
+    module.code = std::move(implementation.spirv);
+    module.source = std::move(implementation.source);
+    module.buildOptions = std::move(implementation.buildOptions);
+    module.includeDirs = std::move(implementation.includeDirs);
+    return Status::Success;
 }
 
 /*******************************************************************************
@@ -316,7 +324,13 @@ uint32_t WorkloadBuilder::appendResource(Resource workloadResource) {
 void WorkloadBuilder::reserveModules(std::size_t count) { workloadState_->modules.reserve(count); }
 
 uint32_t WorkloadBuilder::addModule(ModuleImplementation implementation, std::string name, std::string entryPoint) {
-    return appendModule(moduleFromImplementation(std::move(implementation), std::move(name), std::move(entryPoint)));
+    Module module;
+    std::string diagnostic;
+    if (moduleFromImplementation(std::move(implementation), std::move(name), std::move(entryPoint), module,
+                                 &diagnostic) != Status::Success) {
+        throw std::runtime_error(diagnostic);
+    }
+    return appendModule(std::move(module));
 }
 
 uint32_t WorkloadBuilder::appendModule(Module workloadModule) {

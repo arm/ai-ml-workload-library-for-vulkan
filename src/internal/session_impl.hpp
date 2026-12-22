@@ -75,6 +75,7 @@ struct Session::Impl {
     void compileOrReuseExecutables();
 
   public:
+    bool compilationInputsMutable() const;
     void validateCompilationInputsMutable() const;
     void validatePendingCompilationInputs() const;
     const SpecializationInfo &specializationForCompilation(uint32_t executableIndex) const;

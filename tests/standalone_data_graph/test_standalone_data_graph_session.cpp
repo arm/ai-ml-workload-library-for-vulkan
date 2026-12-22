@@ -371,6 +371,29 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkload) {
     EXPECT_EQ(outputTensor.read(outputTensor.numElements()), expectedMaxpool(input, inputShape));
 }
 
+TEST_F(StandaloneDataGraphSessionExecutionTest, RejectsSourceWithoutReplacingGraphModule) {
+    auto description = makeMaxpoolDescription();
+    auto implementation = std::move(description.module);
+    description.module = {};
+    auto workload = Workload::fromDataGraph(description);
+    auto context = wrappedContext();
+    ASSERT_EQ(workload.placeholderModuleCount(), 1u);
+
+    const auto checkReplacement = [&](auto target) {
+        Session session(context, workload);
+        ASSERT_SUCCESS(session.bindModule(target, implementation));
+        for (const auto kind : {ModuleCodeKind::Glsl, ModuleCodeKind::Hlsl}) {
+            ModuleImplementation source;
+            source.codeKind = kind;
+            source.source = "void main() {}";
+            EXPECT_EQ(session.bindModule(target, std::move(source)), Status::InvalidArgument);
+        }
+        session.configure();
+    };
+    checkReplacement(workload.executable(0));
+    checkReplacement(workload.placeholderModule(0));
+}
+
 TEST_F(StandaloneDataGraphSessionExecutionTest, ExecutableModuleReplacementUsesWorkloadEntryPoint) {
     auto description = makeMaxpoolDescription();
     auto implementation = description.module;
@@ -388,7 +411,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, ExecutableModuleReplacementUsesW
     auto workload = Workload::fromDataGraph(description);
     auto context = wrappedContext();
     Session session(context, workload);
-    session.bindModule(workload.executable(0), std::move(implementation));
+    ASSERT_SUCCESS(session.bindModule(workload.executable(0), std::move(implementation)));
     session.configure();
     const std::vector<int64_t> inputShape = {1, 16, 16, 16};
     const Tensor input(physicalDevice, device, vk::Format::eR8Sint, inputShape);
@@ -932,7 +955,14 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RejectsRuntimeAllocationForWrong
  * Data graph binary inputs
  *******************************************************************************/
 
-#ifdef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
+#ifndef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
+TEST_F(StandaloneDataGraphSessionExecutionTest, BinaryBindingRequiresHeaderSupport) {
+    auto context = wrappedContext();
+    auto workload = Workload::fromDataGraph(DataGraphDescription{});
+    Session session(context, workload);
+    EXPECT_EQ(session.bindDataGraphBinary({}), Status::Unsupported);
+}
+#else
 struct NullVulkanContext : utils::ApplicationContext {
     Context wrap() const { return Context::wrap({instance, physicalDevice, device, 0, queue}); }
 };
@@ -961,7 +991,8 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, BinaryPipelinePolicyAndFeedback)
         options.failOnCompileRequired = policy;
         options.collectPipelineCreationFeedback = true;
         Session session(context, workload, options);
-        session.bindDataGraphBinary(validBinary);
+        ASSERT_SUCCESS(session.bindDataGraphBinary(validBinary));
+        EXPECT_EQ(session.bindDataGraphBinary({}), Status::InvalidArgument);
         EXPECT_THROW(session.configure(), vk::SystemError);
         ASSERT_EQ(hook.calls.size(), 1u);
         const auto &call = hook.calls[0];
@@ -980,9 +1011,8 @@ TEST(DataGraphBinary, RejectsComputeWorkload) {
     description.module.spirv = {0x07230203};
     auto workload = Workload::fromComputeShader(std::move(description));
     Session session(context, workload);
-    const std::byte byte{1};
 
-    EXPECT_THROW(session.bindDataGraphBinary({&byte, 1}), std::runtime_error);
+    EXPECT_EQ(session.bindDataGraphBinary(validBinary), Status::InvalidArgument);
 }
 
 TEST(DataGraphBinary, RejectsMalformedHeader) {
@@ -991,26 +1021,17 @@ TEST(DataGraphBinary, RejectsMalformedHeader) {
     auto workload = Workload::fromDataGraph(makeMaxpoolDescription());
     Session session(context, workload);
 
-    const auto expectError = [&](const std::vector<std::byte> &bytes, const char *message) {
-        try {
-            session.bindDataGraphBinary({bytes.data(), bytes.size()});
-            FAIL() << "Data graph binary header was accepted";
-        } catch (const std::runtime_error &error) {
-            EXPECT_STREQ(message, error.what());
-        }
-    };
-
     std::vector<std::byte> bytes(binaryWithValidHeader.begin(), binaryWithValidHeader.end());
     bytes.resize(15);
-    expectError(bytes, "Data graph binary header is truncated");
+    EXPECT_EQ(session.bindDataGraphBinary({bytes.data(), bytes.size()}), Status::InvalidArgument);
 
     bytes.assign(binaryWithValidHeader.begin(), binaryWithValidHeader.end());
     bytes[0] = std::byte{0};
-    expectError(bytes, "Data graph binary header has an invalid magic value");
+    EXPECT_EQ(session.bindDataGraphBinary({bytes.data(), bytes.size()}), Status::InvalidArgument);
 
     bytes.assign(binaryWithValidHeader.begin(), binaryWithValidHeader.end());
     bytes[8] = std::byte{2};
-    expectError(bytes, "Data graph binary payload size does not match its header");
+    EXPECT_EQ(session.bindDataGraphBinary({bytes.data(), bytes.size()}), Status::InvalidArgument);
 }
 
 TEST(DataGraphBinary, BindsStandaloneGraph) {
@@ -1023,9 +1044,9 @@ TEST(DataGraphBinary, BindsStandaloneGraph) {
     const std::array<uint8_t, 2> identifier = {0, 0xff};
 
     EXPECT_EQ(workload.executable(0).module().codeKind(), ModuleCodeKind::Missing);
-    EXPECT_NO_THROW(session.bindDataGraphBinary({bytes.data(), bytes.size()},
-                                                DataGraphBinaryStorageMode::ApplicationBacked,
-                                                {identifier.data(), identifier.size()}));
+    EXPECT_EQ(session.bindDataGraphBinary({bytes.data(), bytes.size()}, DataGraphBinaryStorageMode::ApplicationBacked,
+                                          {identifier.data(), identifier.size()}),
+              Status::Success);
 }
 
 TEST(DataGraphBinary, RejectsExecutableModuleConflictsInBothCallOrders) {
@@ -1036,11 +1057,11 @@ TEST(DataGraphBinary, RejectsExecutableModuleConflictsInBothCallOrders) {
     implementation.codeKind = ModuleCodeKind::Spirv;
     implementation.spirv = {0x07230203};
     Session moduleFirst(context, workload);
-    moduleFirst.bindModule(workload.executable(0), implementation);
-    EXPECT_THROW(moduleFirst.bindDataGraphBinary(validBinary), std::runtime_error);
+    ASSERT_SUCCESS(moduleFirst.bindModule(workload.executable(0), implementation));
+    EXPECT_EQ(moduleFirst.bindDataGraphBinary(validBinary), Status::InvalidArgument);
     Session binaryFirst(context, workload);
-    binaryFirst.bindDataGraphBinary(validBinary);
-    EXPECT_THROW(binaryFirst.bindModule(workload.executable(0), implementation), std::runtime_error);
+    ASSERT_SUCCESS(binaryFirst.bindDataGraphBinary(validBinary));
+    EXPECT_EQ(binaryFirst.bindModule(workload.executable(0), implementation), Status::InvalidArgument);
 }
 
 TEST(DataGraphBinary, RejectsSpecializationConflictsInBothCallOrders) {
@@ -1051,11 +1072,11 @@ TEST(DataGraphBinary, RejectsSpecializationConflictsInBothCallOrders) {
     const auto specialization = makeArshiftSpecBoolDescription(true).pipeline.specializationInfo;
     Session specializationFirst(context, workload);
     specializationFirst.setSpecializationInfo(step, specialization);
-    EXPECT_THROW(specializationFirst.bindDataGraphBinary(validBinary), std::runtime_error);
+    EXPECT_EQ(specializationFirst.bindDataGraphBinary(validBinary), Status::InvalidArgument);
     specializationFirst.setSpecializationInfo(step, {});
-    EXPECT_NO_THROW(specializationFirst.bindDataGraphBinary(validBinary));
+    EXPECT_EQ(specializationFirst.bindDataGraphBinary(validBinary), Status::Success);
     Session binaryFirst(context, workload);
-    binaryFirst.bindDataGraphBinary(validBinary);
+    ASSERT_SUCCESS(binaryFirst.bindDataGraphBinary(validBinary));
     EXPECT_THROW(binaryFirst.setSpecializationInfo(step, specialization), std::runtime_error);
     EXPECT_NO_THROW(binaryFirst.setSpecializationInfo(step, {}));
 }
@@ -1070,15 +1091,15 @@ TEST(DataGraphBinary, RejectsConflictingCompilationInputs) {
         ModuleImplementation implementation;
         implementation.codeKind = ModuleCodeKind::Spirv;
         implementation.spirv = {0x07230203};
-        session.bindModule(workload.placeholderModule(0), std::move(implementation));
+        return session.bindModule(workload.placeholderModule(0), std::move(implementation));
     };
 
     Session moduleFirst(context, workload);
-    bindModule(moduleFirst);
-    EXPECT_THROW(moduleFirst.bindDataGraphBinary(validBinary), std::runtime_error);
+    ASSERT_SUCCESS(bindModule(moduleFirst));
+    EXPECT_EQ(moduleFirst.bindDataGraphBinary(validBinary), Status::InvalidArgument);
 
     Session binaryFirst(context, workload);
-    binaryFirst.bindDataGraphBinary(validBinary);
-    EXPECT_THROW(bindModule(binaryFirst), std::runtime_error);
+    ASSERT_SUCCESS(binaryFirst.bindDataGraphBinary(validBinary));
+    EXPECT_EQ(bindModule(binaryFirst), Status::InvalidArgument);
 }
 #endif

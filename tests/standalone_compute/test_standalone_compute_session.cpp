@@ -194,7 +194,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, ExecutableModuleReplacementRunsRep
     ModuleImplementation implementation;
     implementation.codeKind = ModuleCodeKind::Spirv;
     implementation.spirv = assembleSpirv(assembly);
-    session.bindModule(workload.executable(0), std::move(implementation));
+    ASSERT_SUCCESS(session.bindModule(workload.executable(0), std::move(implementation)));
     session.configure();
     constexpr size_t elements = 10;
     constexpr vk::DeviceSize bufferSize = elements * sizeof(int32_t);
@@ -241,7 +241,7 @@ TEST_F(StandaloneComputeSessionExecutionTest, SourceModuleReplacementSelectsEntr
             replace(implementation.source, "void main(", "void replacement(");
         }
         implementation.entryPoint = "replacement";
-        session.bindModule(workload.executable(0), std::move(implementation));
+        ASSERT_SUCCESS(session.bindModule(workload.executable(0), std::move(implementation)));
         session.configure();
         EXPECT_EQ(state.calls, 1u);
         EXPECT_EQ(workload.executable(0).module().entryPoint(), "main");

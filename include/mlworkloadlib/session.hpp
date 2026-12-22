@@ -9,6 +9,7 @@
 #include "mlworkloadlib/binding_set.hpp"
 #include "mlworkloadlib/compiled_execution.hpp"
 #include "mlworkloadlib/prepared_execution.hpp"
+#include "mlworkloadlib/status.hpp"
 #include "mlworkloadlib/workload.hpp"
 
 #include <cstddef>
@@ -101,11 +102,18 @@ class Session final {
      * Configuration
      **************************************************************************/
 
-    /** @brief Supplies or replaces code and an optional entry point before shared pipelines are compiled. */
-    void bindModule(ExecutableView executable, ModuleImplementation implementation);
+    /**
+     * @brief Supplies or replaces code and an optional entry point before shared pipelines are compiled.
+     *
+     * Both bindModule overloads and bindDataGraphBinary leave prior bindings unchanged on failure.
+     * They return InvalidState after compilation, OutOfRange for invalid indices and InvalidArgument
+     * for incompatible targets, conflicting inputs or malformed data.
+     * Both bindModule overloads return Unsupported for source code without a compiler.
+     */
+    Status bindModule(ExecutableView executable, ModuleImplementation implementation);
 
     /** @brief Supplies or replaces code and an optional entry point for a placeholder before configure(). */
-    void bindModule(PlaceholderModuleView placeholderModule, ModuleImplementation implementation);
+    Status bindModule(PlaceholderModuleView placeholderModule, ModuleImplementation implementation);
 
     /**
      * @brief Replaces one executable's options before shared pipeline compilation.
@@ -131,10 +139,14 @@ class Session final {
     /** @brief Returns the pending or compiled largest push-constant range end, or zero for no ranges. */
     uint32_t pushConstantSize(ExecutableView executable) const;
 
-    /** @brief Supplies or replaces borrowed binary bytes for one graph executable before configure(). */
-    void bindDataGraphBinary(ArrayView<const std::byte> binary,
-                             DataGraphBinaryStorageMode storageMode = DataGraphBinaryStorageMode::ImplementationManaged,
-                             ArrayView<const uint8_t> pipelineIdentifier = {}, uint32_t executableIndex = 0);
+    /**
+     * @brief Supplies or replaces borrowed binary bytes for one graph executable before configure().
+     * Returns Unsupported when built without data graph binary support.
+     */
+    Status
+    bindDataGraphBinary(ArrayView<const std::byte> binary,
+                        DataGraphBinaryStorageMode storageMode = DataGraphBinaryStorageMode::ImplementationManaged,
+                        ArrayView<const uint8_t> pipelineIdentifier = {}, uint32_t executableIndex = 0);
 
     /** @brief Chooses this Session's public tensor tiling before configure(). */
     void setTensorTiling(ResourceView resource, vk::TensorTilingARM tiling);
@@ -203,6 +215,7 @@ class Session final {
     // Implementation access
     Impl &sessionImpl() noexcept;
     const Impl &sessionImpl() const noexcept;
+    Status validateExecutable(ExecutableView executable) const;
     uint32_t validatedExecutableIndex(ExecutableView executable) const;
     static void validateResourceAccess(const Impl &sessionState, const ResourceView &resource);
     static void validateResourceAccessForSet(const Impl &sessionState, const ResourceView &resource);

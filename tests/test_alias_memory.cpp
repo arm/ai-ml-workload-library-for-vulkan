@@ -8,6 +8,7 @@
 #include "test_expected_results.hpp"
 #include "test_resource_requirements.hpp"
 #include "test_spirv_utils.hpp"
+#include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 #include "test_vulkan_resources.hpp"
 
@@ -446,6 +447,25 @@ TEST_F(AliasMemoryExecutionTest, RejectsInvalidBackingAndCanRetryWithUpdatedBind
               Status::Success);
     const auto second = session.prepare(bindings);
 }
+
+#ifdef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
+TEST_F(AliasMemoryExecutionTest, RejectsStrideConflictsOnlyForTheBoundGraph) {
+    const std::array<std::byte, 17> bytes{std::byte{0xff}, std::byte{0xdd}, std::byte{0x22},
+                                          std::byte{0x11}, std::byte{},     std::byte{},
+                                          std::byte{},     std::byte{},     std::byte{1}};
+    const ArrayView<const std::byte> binary(bytes.data(), bytes.size());
+    auto workload = makeTensorAliasWorkload(2);
+    auto context = wrappedContext();
+    Session session(context, workload);
+    const auto resource = workload.resource(1);
+    const std::vector<int64_t> strides{1024, 256, 16, 1};
+
+    session.setTensorStrides(resource.aliasPeer(0), strides);
+    EXPECT_EQ(session.bindDataGraphBinary(binary), Status::InvalidArgument);
+    ASSERT_SUCCESS(session.bindDataGraphBinary(binary, DataGraphBinaryStorageMode::ImplementationManaged, {}, 1));
+    EXPECT_THROW(session.setTensorStrides(resource.aliasPeer(1), strides), std::runtime_error);
+}
+#endif
 
 TEST_F(AliasMemoryExecutionTest, ChecksLayoutOverridesAcrossSharedSessions) {
     auto workload = makeTensorAliasWorkload();

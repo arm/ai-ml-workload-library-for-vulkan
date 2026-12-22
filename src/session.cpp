@@ -505,6 +505,27 @@ std::vector<vk::BindDataGraphPipelineSessionMemoryInfoARM> allocateDataGraphSess
     return bindInfos;
 }
 
+bool isSourceModule(ModuleCodeKind kind) { return kind == ModuleCodeKind::Glsl || kind == ModuleCodeKind::Hlsl; }
+
+Status bindModuleImplementation(std::map<uint32_t, Module> &bindings, uint32_t index, const Module &original,
+                                ModuleImplementation implementation, const SourceCompiler &compiler) {
+    if (implementation.codeKind == ModuleCodeKind::ExternalDataGraphBinary ||
+        implementation.codeKind == ModuleCodeKind::Missing) {
+        return Status::InvalidArgument;
+    }
+    Module replacement;
+    if (const auto status = detail::moduleFromImplementation(std::move(implementation), original.name,
+                                                             original.entryPoint, replacement);
+        status != Status::Success) {
+        return status;
+    }
+    if (isSourceModule(replacement.codeKind) && compiler.compile == nullptr) {
+        return Status::Unsupported;
+    }
+    bindings.insert_or_assign(index, std::move(replacement));
+    return Status::Success;
+}
+
 } // namespace
 
 /*******************************************************************************
@@ -592,10 +613,6 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
 #ifdef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
     if (const auto binaryInput = dataGraphBinaryInputs.find(executableIndex);
         executable.type == ExecutableKind::Graph && binaryInput != dataGraphBinaryInputs.end()) {
-        if (std::any_of(executable.bindings.begin(), executable.bindings.end(),
-                        [&](const auto &binding) { return tensorStrideOverrides.count(binding.resourceIndex) != 0; })) {
-            throw std::runtime_error("Tensor stride overrides are not supported by data graph binaries");
-        }
         compiledExecutable.pipeline = createDataGraphBinaryPipeline(
             executable, compiledExecutable.pipelineLayout, contextView, pipelineCache, binaryInput->second,
             options.neuralStatistics.has_value(), options.failOnCompileRequired, report);
@@ -607,9 +624,7 @@ void Session::Impl::createPipeline(detail::CompiledExecutable &compiledExecutabl
     if (executable.moduleIndex) {
         compiledModule =
             moduleForExecutable(workload, moduleImplementations, executableModuleImplementations, executableIndex);
-        const bool isSource =
-            compiledModule.codeKind == ModuleCodeKind::Glsl || compiledModule.codeKind == ModuleCodeKind::Hlsl;
-        if (isSource) {
+        if (isSourceModule(compiledModule.codeKind)) {
             SourceCompileOutput output;
             const auto status =
                 detail::compileSourceModule(compiledModule, executable.type, options.sourceCompiler, output);
@@ -863,12 +878,15 @@ const std::vector<int64_t> &Session::Impl::tensorStrides(uint32_t resourceIndex)
  * Session configuration
  *******************************************************************************/
 
+bool Session::Impl::compilationInputsMutable() const {
+    return !configured && !compiledExecutionState->compiledState.has_value();
+}
+
 void Session::Impl::validateCompilationInputsMutable() const {
-    if (configured) {
-        throw std::runtime_error("Compilation inputs must be supplied before Session::configure()");
-    }
-    if (compiledExecutionState->compiledState.has_value()) {
-        throw std::runtime_error("Compilation inputs cannot be rebound after compiled execution is configured");
+    if (!compilationInputsMutable()) {
+        throw std::runtime_error(configured
+                                     ? "Compilation inputs must be supplied before Session::configure()"
+                                     : "Compilation inputs cannot be rebound after compiled execution is configured");
     }
 }
 
@@ -901,13 +919,17 @@ std::vector<vk::PushConstantRange> Session::Impl::pushConstantRangesForCompilati
     return executable.pushConstantRanges;
 }
 
-uint32_t Session::validatedExecutableIndex(ExecutableView executable) const {
-    const auto &sessionState = sessionImpl();
-    if (executable.workload_ != &sessionState.workload) {
-        throw std::runtime_error("ExecutableView belongs to a different Workload");
+Status Session::validateExecutable(ExecutableView executable) const {
+    if (executable.workload_ != &workload()) {
+        return Status::InvalidArgument;
     }
-    if (executable.index_ >= workloadImpl(sessionState.workload).executables.size()) {
-        throw std::runtime_error("ExecutableView index is invalid");
+    return executable.index_ < workloadImpl(workload()).executables.size() ? Status::Success : Status::OutOfRange;
+}
+
+uint32_t Session::validatedExecutableIndex(ExecutableView executable) const {
+    if (const auto status = validateExecutable(executable); status != Status::Success) {
+        throw std::runtime_error(status == Status::OutOfRange ? "ExecutableView index is invalid"
+                                                              : "ExecutableView belongs to a different Workload");
     }
     return executable.index_;
 }
@@ -977,99 +999,113 @@ uint32_t Session::pushConstantSize(ExecutableView executable) const {
     return size;
 }
 
-void Session::bindModule(ExecutableView executable, ModuleImplementation implementation) {
+Status Session::bindModule(ExecutableView executable, ModuleImplementation implementation) {
     auto &sessionState = sessionImpl();
-    sessionState.validateCompilationInputsMutable();
-    const auto index = validatedExecutableIndex(executable);
-    if (implementation.codeKind == ModuleCodeKind::ExternalDataGraphBinary ||
-        implementation.codeKind == ModuleCodeKind::Missing) {
-        throw std::runtime_error("ModuleImplementation must provide executable module code");
+    if (!sessionState.compilationInputsMutable()) {
+        return Status::InvalidState;
     }
-    if (sessionState.dataGraphBinaryInputs.count(index) != 0) {
-        throw std::runtime_error("An executable module and data graph binary cannot target the same executable");
+    if (const auto status = validateExecutable(executable); status != Status::Success) {
+        return status;
     }
+    const auto index = executable.index_;
     const auto &workloadState = workloadImpl(sessionState.workload);
-    if (!executable.hasModule()) {
-        throw std::runtime_error("Cannot bind a module to an optical-flow executable");
+    const auto &workloadExecutable = workloadState.executables[index];
+    if (workloadExecutable.type == ExecutableKind::Graph && implementation.codeKind != ModuleCodeKind::Spirv) {
+        return Status::InvalidArgument;
     }
-    const auto &module = workloadState.modules.at(workloadState.executables[index].moduleIndex.value());
+    const auto moduleIndex = workloadExecutable.moduleIndex;
+    if (!moduleIndex || sessionState.dataGraphBinaryInputs.count(index) != 0) {
+        return Status::InvalidArgument;
+    }
+    const auto &module = workloadState.modules.at(*moduleIndex);
     if (module.codeKind == ModuleCodeKind::ExternalDataGraphBinary) {
-        throw std::runtime_error("External data-graph binary module requires Session::bindDataGraphBinary()");
+        return Status::InvalidArgument;
     }
-    sessionState.executableModuleImplementations.insert_or_assign(
-        index, detail::moduleFromImplementation(std::move(implementation), module.name, module.entryPoint));
+    return bindModuleImplementation(sessionState.executableModuleImplementations, index, module,
+                                    std::move(implementation),
+                                    sessionState.compiledExecutionState->options.sourceCompiler);
 }
 
-void Session::bindModule(PlaceholderModuleView placeholderModule, ModuleImplementation implementation) {
+Status Session::bindModule(PlaceholderModuleView placeholderModule, ModuleImplementation implementation) {
     auto &sessionState = sessionImpl();
-    sessionState.validateCompilationInputsMutable();
+    if (!sessionState.compilationInputsMutable()) {
+        return Status::InvalidState;
+    }
     if (placeholderModule.workload_ != &sessionState.workload) {
-        throw std::runtime_error("PlaceholderModuleView belongs to a different Workload");
+        return Status::InvalidArgument;
     }
 
     const auto moduleIndex = placeholderModule.moduleIndex_;
-    const auto &placeholder = workloadImpl(sessionState.workload).modules.at(moduleIndex);
+    const auto &workloadState = workloadImpl(sessionState.workload);
+    if (moduleIndex >= workloadState.modules.size()) {
+        return Status::OutOfRange;
+    }
+    const auto &placeholder = workloadState.modules[moduleIndex];
     if (placeholder.codeKind != ModuleCodeKind::Missing) {
-        throw std::runtime_error("PlaceholderModuleView does not reference a missing workload module");
+        return Status::InvalidArgument;
     }
-    if (implementation.codeKind == ModuleCodeKind::ExternalDataGraphBinary ||
-        implementation.codeKind == ModuleCodeKind::Missing) {
-        throw std::runtime_error("ModuleImplementation must provide executable module code");
+    const auto usesGraphModule = [moduleIndex](const Executable &executable) {
+        return executable.moduleIndex == moduleIndex && executable.type == ExecutableKind::Graph;
+    };
+    if (implementation.codeKind != ModuleCodeKind::Spirv &&
+        std::any_of(workloadState.executables.begin(), workloadState.executables.end(), usesGraphModule)) {
+        return Status::InvalidArgument;
     }
-    const auto &executables = workloadImpl(sessionState.workload).executables;
     const auto usesBinary = [&](const auto &binaryInput) {
-        return executables.at(binaryInput.first).moduleIndex == moduleIndex;
+        return workloadState.executables.at(binaryInput.first).moduleIndex == moduleIndex;
     };
     if (std::any_of(sessionState.dataGraphBinaryInputs.begin(), sessionState.dataGraphBinaryInputs.end(), usesBinary)) {
-        throw std::runtime_error("A placeholder module and data graph binary cannot target the same module");
+        return Status::InvalidArgument;
     }
 
-    sessionState.moduleImplementations[moduleIndex] =
-        detail::moduleFromImplementation(std::move(implementation), placeholder.name, placeholder.entryPoint);
+    return bindModuleImplementation(sessionState.moduleImplementations, moduleIndex, placeholder,
+                                    std::move(implementation),
+                                    sessionState.compiledExecutionState->options.sourceCompiler);
 }
 
-void Session::bindDataGraphBinary(ArrayView<const std::byte> binary, DataGraphBinaryStorageMode storageMode,
-                                  ArrayView<const uint8_t> pipelineIdentifier, uint32_t executableIndex) {
+Status Session::bindDataGraphBinary(ArrayView<const std::byte> binary, DataGraphBinaryStorageMode storageMode,
+                                    ArrayView<const uint8_t> pipelineIdentifier, uint32_t executableIndex) {
 #ifdef VK_ARM_DATA_GRAPH_BINARIES_EXTENSION_NAME
     auto &sessionState = sessionImpl();
-    sessionState.validateCompilationInputsMutable();
+    if (!sessionState.compilationInputsMutable()) {
+        return Status::InvalidState;
+    }
     const auto &workloadState = workloadImpl(sessionState.workload);
     if (executableIndex >= workloadState.executables.size()) {
-        throw std::runtime_error("Data graph executable index is out of range");
+        return Status::OutOfRange;
     }
     const auto &workloadExecutable = workloadState.executables.at(executableIndex);
-    if (workloadExecutable.type != ExecutableKind::Graph) {
-        throw std::runtime_error("Data graph binary requires a data graph executable");
+    if (workloadExecutable.type != ExecutableKind::Graph || !workloadExecutable.moduleIndex) {
+        return Status::InvalidArgument;
     }
-    if (!workloadExecutable.moduleIndex) {
-        throw std::runtime_error("Cannot bind a data graph binary to an optical-flow executable");
-    }
-    if (sessionState.moduleImplementations.count(*workloadExecutable.moduleIndex) != 0) {
-        throw std::runtime_error("A placeholder module and data graph binary cannot target the same module");
-    }
-    if (sessionState.executableModuleImplementations.count(executableIndex) != 0) {
-        throw std::runtime_error("An executable module and data graph binary cannot target the same executable");
+    if (sessionState.moduleImplementations.count(*workloadExecutable.moduleIndex) != 0 ||
+        sessionState.executableModuleImplementations.count(executableIndex) != 0) {
+        return Status::InvalidArgument;
     }
     if (binary.data() == nullptr || binary.empty()) {
-        throw std::runtime_error("Data graph binary payload must not be empty");
+        return Status::InvalidArgument;
     }
     if (storageMode != DataGraphBinaryStorageMode::ImplementationManaged &&
         storageMode != DataGraphBinaryStorageMode::ApplicationBacked) {
-        throw std::runtime_error("Invalid data graph binary storage mode");
+        return Status::InvalidArgument;
     }
     if (pipelineIdentifier.size() > std::numeric_limits<uint32_t>::max() ||
         (!pipelineIdentifier.empty() && pipelineIdentifier.data() == nullptr)) {
-        throw std::runtime_error("Data graph pipeline identifier is invalid");
+        return Status::InvalidArgument;
     }
-    if (!workloadExecutable.constantBindings.empty()) {
-        throw std::runtime_error("Data graph binary executables cannot declare graph constants");
+    if (!workloadExecutable.constantBindings.empty() ||
+        !sessionState.specializationForCompilation(executableIndex).empty()) {
+        return Status::InvalidArgument;
     }
-    if (!sessionState.specializationForCompilation(executableIndex).empty()) {
-        throw std::runtime_error("Data graph binary executables cannot declare specialization constants");
+    const auto hasStrideOverride = [&](const auto &binding) {
+        return sessionState.tensorStrideOverrides.count(binding.resourceIndex) != 0;
+    };
+    if (std::any_of(workloadExecutable.bindings.begin(), workloadExecutable.bindings.end(), hasStrideOverride)) {
+        return Status::InvalidArgument;
     }
     constexpr std::size_t headerSize = 16;
     if (binary.size() < headerSize) {
-        throw std::runtime_error("Data graph binary header is truncated");
+        return Status::InvalidArgument;
     }
 
     const auto readLittleEndian = [](const std::byte *bytes, std::size_t count) {
@@ -1079,11 +1115,9 @@ void Session::bindDataGraphBinary(ArrayView<const std::byte> binary, DataGraphBi
         }
         return value;
     };
-    if (readLittleEndian(binary.data(), 4) != 0x1122DDFFU) {
-        throw std::runtime_error("Data graph binary header has an invalid magic value");
-    }
-    if (readLittleEndian(binary.data() + 8, 8) != binary.size() - headerSize) {
-        throw std::runtime_error("Data graph binary payload size does not match its header");
+    if (readLittleEndian(binary.data(), 4) != 0x1122DDFFU ||
+        readLittleEndian(binary.data() + 8, 8) != binary.size() - headerSize) {
+        return Status::InvalidArgument;
     }
 
     DataGraphBinaryInput input;
@@ -1093,12 +1127,13 @@ void Session::bindDataGraphBinary(ArrayView<const std::byte> binary, DataGraphBi
         input.identifier.assign(pipelineIdentifier.begin(), pipelineIdentifier.end());
     }
     sessionState.dataGraphBinaryInputs[executableIndex] = std::move(input);
+    return Status::Success;
 #else
     static_cast<void>(executableIndex);
     static_cast<void>(binary);
     static_cast<void>(storageMode);
     static_cast<void>(pipelineIdentifier);
-    throw std::runtime_error("Vulkan headers do not support VK_ARM_data_graph_binaries");
+    return Status::Unsupported;
 #endif
 }
 
@@ -1167,13 +1202,21 @@ void Session::setTensorStrides(AliasPeerView peer, std::vector<int64_t> strides)
     if (peer.workload_ != &sessionState.workload) {
         throw std::runtime_error("AliasPeerView belongs to a different Workload");
     }
-    const auto &resource = workloadImpl(sessionState.workload).resources.at(peer.resourceIndex_);
+    const auto &workloadState = workloadImpl(sessionState.workload);
+    const auto &resource = workloadState.resources.at(peer.resourceIndex_);
     const auto fail = [index = peer.resourceIndex_](std::string_view message) {
         throw std::runtime_error("Alias resource " + std::to_string(index) + ": " + std::string(message));
     };
     if (resource.role != detail::Resource::Role::Intermediate || !resource.aliasGroupId.has_value() ||
         resource.descriptorType != vk::DescriptorType::eTensorARM) {
         fail("tensor strides require an aliased intermediate tensor");
+    }
+    for (const auto &binary : sessionState.dataGraphBinaryInputs) {
+        const auto &bindings = workloadState.executables.at(binary.first).bindings;
+        if (std::any_of(bindings.begin(), bindings.end(),
+                        [&](const auto &binding) { return binding.resourceIndex == peer.resourceIndex_; })) {
+            fail("tensor stride overrides are not supported by data graph binaries");
+        }
     }
     const auto tiling = detail::toTensorTiling(sessionState.resourceTilings.at(peer.resourceIndex_));
     if (tiling != vk::TensorTilingARM::eLinear) {

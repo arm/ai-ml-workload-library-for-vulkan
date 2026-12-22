@@ -23,6 +23,8 @@
 - Made execution samples self-contained with embedded SPIR-V™ shader code.
 - BindingSet updates return `Status` for validation failures. Check the result
   before preparing execution.
+- `Session::bindModule` and `Session::bindDataGraphBinary` now return `Status`.
+  Check the result before configuring the session.
 
 ## Version 0.12.0 – *Experimental MXFP & Executable Runtime Controls*
 
