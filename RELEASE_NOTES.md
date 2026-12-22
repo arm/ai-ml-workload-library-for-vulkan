@@ -14,6 +14,7 @@
 
 - **Breaking build change.** Source compilation is configured through an
   application-supplied compiler callback in session options.
+- Enabled link-time optimization (LTO) for Release binaries where supported.
 
 ### Resource Binding and Execution
 

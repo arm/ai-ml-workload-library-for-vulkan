@@ -78,6 +78,15 @@ if(ML_WORKLOAD_LIB_ENABLE_COVERAGE)
     endif()
 endif()
 
+if(NOT DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+    if(DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE "${CMAKE_INTERPROCEDURAL_OPTIMIZATION}")
+    elseif(NOT ML_WORKLOAD_LIB_ENABLE_COVERAGE)
+        include(CheckIPOSupported)
+        check_ipo_supported(RESULT CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE LANGUAGES C CXX)
+    endif()
+endif()
+
 include(vulkan-headers)
 if(ML_WORKLOAD_LIB_ENABLE_VGF_SUPPORT)
     include(vgf-lib)
@@ -108,6 +117,13 @@ if(ANDROID)
         "-Wl,-z,common-page-size=16384"
     )
 endif()
+
+# Installed archives must also link into applications built without LTO.
+function(mlworkloadlib_configure_archive_objects target_name)
+    if(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+        set_property(TARGET ${target_name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+    endif()
+endfunction()
 
 function(mlworkloadlib_enable_coverage target_name)
     if(NOT ML_WORKLOAD_LIB_ENABLE_COVERAGE)
@@ -168,6 +184,7 @@ function(mlworkloadlib_configure_target target_name)
 endfunction()
 
 add_library(mlworkloadlib STATIC ${ML_WORKLOAD_LIB_SOURCES})
+mlworkloadlib_configure_archive_objects(mlworkloadlib)
 mlworkloadlib_configure_target(mlworkloadlib)
 add_library(${ML_WORKLOAD_LIB_NAMESPACE}::mlworkloadlib ALIAS mlworkloadlib)
 if(WIN32)
@@ -182,6 +199,10 @@ if(ML_WORKLOAD_LIB_BUILD_SHARED)
         set_target_properties(mlworkloadlib_shared PROPERTIES
             WINDOWS_EXPORT_ALL_SYMBOLS ON
         )
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+            # CMake needs native object symbols to generate the DLL export list.
+            set_property(TARGET mlworkloadlib_shared PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+        endif()
     endif()
 endif()
 
