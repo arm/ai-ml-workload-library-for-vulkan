@@ -203,11 +203,11 @@ TEST_F(ScaledRuntimeAllocationTest, AllocatesBothPlanesForUnaliasedIntermediate)
     auto workload = builder.finish();
 
     auto context = Context::create(requirements_);
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
     TensorPlaneCalls calls(context.contextView().device);
     {
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         auto execution = session.prepare(bindings);
         EXPECT_EQ(calls.queries, (std::vector<uint32_t>{0, 1}));
         EXPECT_EQ(calls.binds, (std::vector<uint32_t>{0, 1}));

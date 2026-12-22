@@ -7,6 +7,7 @@
 #include "standalone_data_graph/test_standalone_data_graph_utils.hpp"
 #include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
+#include "test_workload.hpp"
 
 #include <gtest/gtest.h>
 
@@ -19,7 +20,7 @@ class PipelineCreationTest : public RuntimeSessionExecutionTest, public ::testin
   protected:
     Workload makeWorkload() const {
         if (GetParam() == ExecutableKind::Compute) {
-            return Workload::fromComputeShader(makeAddInt32BuffersDescription());
+            return createComputeWorkload(makeAddInt32BuffersDescription());
         }
         return Workload::fromDataGraph(makeMaxpoolDescription());
     }
@@ -35,7 +36,7 @@ TEST_P(PipelineCreationTest, PipelineCreationFailureCleansUpReturnedHandle) {
         EXPECT_NE(pipeline, VK_NULL_HANDLE);
         EXPECT_EQ(pipeline, hook.calls[0].pipeline);
     });
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     EXPECT_EQ(session.configure(), Status::OutOfHostMemory);
     EXPECT_EQ(hook.calls.size(), 1u);
     EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
@@ -56,7 +57,7 @@ TEST_P(PipelineCreationTest, CompileRequiredAllowsRetry) {
         SessionOptions options;
         options.failOnCompileRequired = policy;
         CompiledExecution compiled(context, workload, options);
-        Session session(context, workload, compiled);
+        auto session = createSession(context, workload, compiled);
         EXPECT_EQ(session.configure(), Status::CompilationRequired);
         ASSERT_EQ(hook.calls.size(), 1u);
         EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
@@ -77,7 +78,7 @@ TEST_P(PipelineCreationTest, FenceCreationFailureLeavesConfigurationRetryable) {
     auto workload = makeWorkload();
     PipelineCreationHook pipelines(device);
     CompiledExecution compiled(context, workload, {});
-    Session session(context, workload, compiled);
+    auto session = createSession(context, workload, compiled);
     const auto executable = workload.executable(0);
     session.setExecutableOptions(executable, {});
     EXPECT_CALL(pipelines.pipelineDestroyed, Call(testing::_)).Times(1);
@@ -119,7 +120,7 @@ TEST_P(PipelineCreationTest, PipelineCacheSelection) {
         PipelineCreationHook hook(device);
         SessionOptions options;
         options.pipelineCache = testCase.sessionCache;
-        Session session(context, workload, options);
+        auto session = createSession(context, workload, options);
         if (testCase.executableOptions) {
             session.setExecutableOptions(workload.executable(0), *testCase.executableOptions);
         }
@@ -138,13 +139,13 @@ TEST_P(PipelineCreationTest, ExecutableOptionsFreezeAfterCompilation) {
     PipelineCreationHook hook(device);
     CompiledExecution compiled(context, workload);
     const auto executable = workload.executable(0);
-    Session pending(context, workload, compiled);
+    auto pending = createSession(context, workload, compiled);
     pending.setExecutableOptions(executable, {});
-    Session creator(context, workload, compiled);
+    auto creator = createSession(context, workload, compiled);
     creator.setExecutableOptions(executable, {});
     ASSERT_SUCCESS(creator.configure());
     EXPECT_THROW(creator.setExecutableOptions(executable, {}), std::runtime_error);
-    Session reuse(context, workload, compiled);
+    auto reuse = createSession(context, workload, compiled);
     EXPECT_THROW(reuse.setExecutableOptions(executable, {}), std::runtime_error);
     EXPECT_EQ(pending.configure(), Status::InvalidWorkload);
     EXPECT_THROW(pending.setExecutableOptions(executable, {}), std::runtime_error);
@@ -164,7 +165,7 @@ TEST_P(PipelineCreationTest, PipelineFeedbackCollectionFollowsOptions) {
         hook.validFeedback = testCase.valid;
         SessionOptions options;
         options.collectPipelineCreationFeedback = testCase.collect;
-        Session session(context, workload, options);
+        auto session = createSession(context, workload, options);
         const auto executable = workload.executable(0);
         EXPECT_FALSE(session.pipelineCreationReport(executable));
         ASSERT_SUCCESS(session.configure());
@@ -204,11 +205,11 @@ TEST_P(PipelineCreationTest, PipelineReportsSurviveCreatorDestructionAndReuse) {
     CompiledExecution compiled(context, workload, options);
     const auto executable = workload.executable(0);
     {
-        Session creator(context, workload, compiled);
+        auto creator = createSession(context, workload, compiled);
         ASSERT_SUCCESS(creator.configure());
     }
 
-    Session reuse(context, workload, compiled);
+    auto reuse = createSession(context, workload, compiled);
     ASSERT_TRUE(reuse.pipelineCreationReport(executable));
     EXPECT_EQ(reuse.pipelineCreationReport(executable)->pipelineFeedback.duration, 123u);
     ASSERT_SUCCESS(reuse.configure());

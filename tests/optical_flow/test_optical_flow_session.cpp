@@ -160,7 +160,7 @@ TEST_F(OpticalFlowSession, BindsTemplateAndSearchInForwardDirection) {
     description.gridSize = vk::DataGraphOpticalFlowGridSizeFlagBitsARM::e4X4;
     auto context = wrappedContext();
     auto workload = Workload::fromOpticalFlow(description);
-    Session session(context, workload);
+    auto session = createSession(context, workload);
     ASSERT_SUCCESS(session.configure());
 
     using Role = OpticalFlowRole;
@@ -172,7 +172,7 @@ TEST_F(OpticalFlowSession, BindsTemplateAndSearchInForwardDirection) {
     const auto flowImage = context.createImage(flow);
     uploadShiftedFrames(templateImage.handle(), searchImage.handle());
 
-    auto bindings = session.createBindingSet();
+    auto bindings = createBindingSet(session);
     auto inputBinding = templateImage.binding();
     auto searchBinding = searchImage.binding();
     inputBinding.layout = vk::ImageLayout::eTransferDstOptimal;

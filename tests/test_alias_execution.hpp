@@ -309,9 +309,9 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         std::vector<TensorAllocation> tensors;
         std::vector<BufferAllocation> buffers;
         std::vector<ImageAllocation> images;
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.executableCount(), testCase.executableCount);
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
 
@@ -425,9 +425,9 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         aliasedOutputBuffer.write(zeros);
         finalOutputBuffer.write(zeros);
 
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
         EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
                   Status::Success);
@@ -481,9 +481,9 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         zeroInputBuffer.write(zeros);
         finalOutputBuffer.write(zeros);
 
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
         EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}),
                   Status::Success);
@@ -533,9 +533,9 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         secondInputBuffer.write(secondInput);
         aliasedOutputTensor.fill(0, static_cast<std::size_t>(bufferSize));
 
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
         EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
                   Status::Success);
@@ -568,7 +568,7 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
                                                     bool provideMemoryInfo, std::optional<vk::TensorTilingARM> tiling) {
         auto context = wrappedContext();
         ASSERT_EQ(workload.executableCount(), testCase.executableCount);
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         if (tiling.has_value()) {
             session.setTensorTiling(getResource(workload, 1), *tiling);
         }
@@ -585,7 +585,7 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         }
 
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
         EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}),
                   Status::Success);
@@ -639,7 +639,7 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
 
         auto context = wrappedContext();
         ASSERT_EQ(workload.executableCount(), testCase.executableCount);
-        Session session(context, workload);
+        auto session = createSession(context, workload);
         if (tiling.has_value()) {
             session.setImageTiling(getResource(workload, 3), *tiling);
         }
@@ -657,7 +657,7 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         outputBuffer.write(std::vector<int32_t>(elements, 0));
 
         ASSERT_SUCCESS(session.configure());
-        auto bindings = session.createBindingSet();
+        auto bindings = createBindingSet(session);
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
         EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
                   Status::Success);
