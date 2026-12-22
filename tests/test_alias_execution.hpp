@@ -8,6 +8,7 @@
 #include "test_resource_requirements.hpp"
 #include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
+#include "test_workload.hpp"
 
 #include "mlworkloadlib/session.hpp"
 #include "mlworkloadlib/workload.hpp"
@@ -428,21 +429,22 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_SUCCESS(session.configure());
         auto bindings = session.createBindingSet();
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*zeroInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*zeroInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{*finalOutputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 3), BufferBindingInfo{*finalOutputBuffer.buffer}),
                   Status::Success);
         if (provideMemoryInfo) {
-            EXPECT_EQ(bindings.bindBuffer(workload.resource(4), BufferBindingInfo{*aliasedOutputBuffer.buffer,
-                                                                                  {*aliasedOutputBuffer.memory, 0,
-                                                                                   aliasedOutputBuffer.memorySize}}),
+            EXPECT_EQ(bindings.bindBuffer(
+                          getResource(workload, 4),
+                          BufferBindingInfo{*aliasedOutputBuffer.buffer,
+                                            {*aliasedOutputBuffer.memory, 0, aliasedOutputBuffer.memorySize}}),
                       Status::Success);
         } else {
-            EXPECT_EQ(bindings.bindBuffer(workload.resource(4), BufferBindingInfo{*aliasedOutputBuffer.buffer}),
+            EXPECT_EQ(bindings.bindBuffer(getResource(workload, 4), BufferBindingInfo{*aliasedOutputBuffer.buffer}),
                       Status::Success);
         }
 
@@ -483,19 +485,21 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_SUCCESS(session.configure());
         auto bindings = session.createBindingSet();
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
-        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}),
+                  Status::Success);
         if (provideMemoryInfo) {
-            EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*aliasedOutputBuffer.buffer,
-                                                                                  {*aliasedOutputBuffer.memory, 0,
-                                                                                   aliasedOutputBuffer.memorySize}}),
+            EXPECT_EQ(bindings.bindBuffer(
+                          getResource(workload, 1),
+                          BufferBindingInfo{*aliasedOutputBuffer.buffer,
+                                            {*aliasedOutputBuffer.memory, 0, aliasedOutputBuffer.memorySize}}),
                       Status::Success);
         } else {
-            EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*aliasedOutputBuffer.buffer}),
+            EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*aliasedOutputBuffer.buffer}),
                       Status::Success);
         }
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*zeroInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*zeroInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(3), BufferBindingInfo{*finalOutputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 3), BufferBindingInfo{*finalOutputBuffer.buffer}),
                   Status::Success);
 
         if (!provideMemoryInfo) {
@@ -533,17 +537,18 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_SUCCESS(session.configure());
         auto bindings = session.createBindingSet();
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}),
                   Status::Success);
         if (provideMemoryInfo) {
-            EXPECT_EQ(bindings.bindTensor(workload.resource(2), TensorBindingInfo{*aliasedOutputTensor.tensor,
-                                                                                  {*aliasedOutputTensor.memory, 0,
-                                                                                   aliasedOutputTensor.memorySize}}),
+            EXPECT_EQ(bindings.bindTensor(
+                          getResource(workload, 2),
+                          TensorBindingInfo{*aliasedOutputTensor.tensor,
+                                            {*aliasedOutputTensor.memory, 0, aliasedOutputTensor.memorySize}}),
                       Status::Success);
         } else {
-            EXPECT_EQ(bindings.bindTensor(workload.resource(2), TensorBindingInfo{*aliasedOutputTensor.tensor}),
+            EXPECT_EQ(bindings.bindTensor(getResource(workload, 2), TensorBindingInfo{*aliasedOutputTensor.tensor}),
                       Status::Success);
         }
 
@@ -565,11 +570,11 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_EQ(workload.executableCount(), testCase.executableCount);
         Session session(context, workload);
         if (tiling.has_value()) {
-            session.setTensorTiling(workload.resource(1), *tiling);
+            session.setTensorTiling(getResource(workload, 1), *tiling);
         }
 
         const Tensor inputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
-        const auto outputTiling = session.tensorTiling(workload.resource(1));
+        const auto outputTiling = session.tensorTiling(getResource(workload, 1));
         const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16}, outputTiling,
                                   vk::TensorUsageFlagBitsARM::eDataGraph | vk::TensorUsageFlagBitsARM::eTransferSrc);
 
@@ -582,14 +587,15 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_SUCCESS(session.configure());
         auto bindings = session.createBindingSet();
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
-        EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
+        EXPECT_EQ(bindings.bindTensor(getResource(workload, 0), TensorBindingInfo{*inputTensor.tensor}),
+                  Status::Success);
         if (provideMemoryInfo) {
             EXPECT_EQ(bindings.bindTensor(
-                          workload.resource(1),
+                          getResource(workload, 1),
                           TensorBindingInfo{*outputTensor.tensor, {*outputTensor.memory, 0, outputTensor.memorySize}}),
                       Status::Success);
         } else {
-            EXPECT_EQ(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}),
+            EXPECT_EQ(bindings.bindTensor(getResource(workload, 1), TensorBindingInfo{*outputTensor.tensor}),
                       Status::Success);
         }
 
@@ -635,14 +641,14 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_EQ(workload.executableCount(), testCase.executableCount);
         Session session(context, workload);
         if (tiling.has_value()) {
-            session.setImageTiling(workload.resource(3), *tiling);
+            session.setImageTiling(getResource(workload, 3), *tiling);
         }
 
         const Buffer firstInputBuffer(physicalDevice, device, bufferSize);
         const Buffer secondInputBuffer(physicalDevice, device, bufferSize);
         const Buffer outputBuffer(physicalDevice, device, bufferSize);
         const auto aliasedOutputImage =
-            context.createImage(workload.resource(3), session.imageTiling(workload.resource(3)));
+            context.createImage(getResource(workload, 3), session.imageTiling(getResource(workload, 3)));
 
         const std::vector<int32_t> firstInput = {3, 5, 8, 13, 21, 34, 55, 89, 144, 233};
         const std::vector<int32_t> secondInput = {1, -1, 2, -2, 3, -3, 4, -4, 5, -5};
@@ -653,11 +659,12 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         ASSERT_SUCCESS(session.configure());
         auto bindings = session.createBindingSet();
         ASSERT_EQ(workload.resourceCount(), testCase.resourceCount);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(0), BufferBindingInfo{*firstInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 0), BufferBindingInfo{*firstInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(1), BufferBindingInfo{*secondInputBuffer.buffer}),
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 1), BufferBindingInfo{*secondInputBuffer.buffer}),
                   Status::Success);
-        EXPECT_EQ(bindings.bindBuffer(workload.resource(2), BufferBindingInfo{*outputBuffer.buffer}), Status::Success);
+        EXPECT_EQ(bindings.bindBuffer(getResource(workload, 2), BufferBindingInfo{*outputBuffer.buffer}),
+                  Status::Success);
 
         auto imageBindingInfo = aliasedOutputImage.binding();
         // The public image supplies alias memory and is not dispatched itself.
@@ -665,7 +672,7 @@ class AliasExecutionTestBase : public RuntimeSessionExecutionTest {
         if (!provideMemoryInfo) {
             imageBindingInfo.memory = {};
         }
-        EXPECT_EQ(bindings.bindImage(workload.resource(3), imageBindingInfo), Status::Success);
+        EXPECT_EQ(bindings.bindImage(getResource(workload, 3), imageBindingInfo), Status::Success);
 
         if (!provideMemoryInfo) {
             EXPECT_THROW((void)session.prepare(bindings), std::runtime_error);

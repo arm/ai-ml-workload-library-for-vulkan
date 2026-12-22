@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "test_standalone_compute_utils.hpp"
+#include "test_workload.hpp"
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -63,7 +64,7 @@ TEST(StandaloneComputeWorkload, ExposesPublicExecutablesBindingsResourcesAndDisp
     EXPECT_EQ(output.resourceIndex, 2);
     EXPECT_EQ(output.access, ResourceAccess::Write);
 
-    const auto input = workload.resource(0);
+    const auto input = getResource(workload, 0);
     EXPECT_EQ(input.index(), 0);
     EXPECT_EQ(input.name(), "lhs");
     EXPECT_EQ(input.access(), ResourceAccess::Read);
@@ -74,7 +75,7 @@ TEST(StandaloneComputeWorkload, ExposesPublicExecutablesBindingsResourcesAndDisp
     EXPECT_EQ(input.requirements().byteSize(), 10 * sizeof(int32_t));
     EXPECT_EQ(input.requirements().asBuffer().usage(), vk::BufferUsageFlagBits::eStorageBuffer);
 
-    const auto result = workload.resource(2);
+    const auto result = getResource(workload, 2);
     EXPECT_EQ(result.name(), "output");
     EXPECT_EQ(result.access(), ResourceAccess::Write);
     EXPECT_EQ(result.requirements().kind(), ResourceKind::StorageBuffer);
@@ -91,7 +92,7 @@ TEST(StandaloneComputeWorkload, PreservesExplicitBufferSize) {
         resource.buffer.byteSize = 17;
 
         const auto workload = Workload::fromComputeShader(std::move(description));
-        const auto requirements = workload.resource(0).requirements();
+        const auto requirements = getResource(workload, 0).requirements();
         EXPECT_EQ(requirements.format(), format);
         EXPECT_EQ(requirements.elementCount(), 1024);
         EXPECT_EQ(requirements.byteSize(), 17);
@@ -130,7 +131,7 @@ TEST(StandaloneComputeWorkload, ExposesImageSamplerRequirements) {
 
     ASSERT_EQ(workload.resourceCount(), 5);
 
-    const auto runtimeSamplerImage = workload.resource(3);
+    const auto runtimeSamplerImage = getResource(workload, 3);
     const auto runtimeSamplerRequirements = runtimeSamplerImage.requirements().asImage();
     EXPECT_EQ(runtimeSamplerImage.name(), "runtime_sampler_image");
     EXPECT_EQ(runtimeSamplerRequirements.extent(), vk::Extent3D(2, 2, 1));
@@ -142,7 +143,7 @@ TEST(StandaloneComputeWorkload, ExposesImageSamplerRequirements) {
     EXPECT_EQ(runtimeSamplerRequirements.requiredLayout(), vk::ImageLayout::eShaderReadOnlyOptimal);
     EXPECT_EQ(runtimeSamplerRequirements.requiredSubresourceRange().aspectMask, vk::ImageAspectFlagBits::eColor);
 
-    const auto callerSamplerImage = workload.resource(4);
+    const auto callerSamplerImage = getResource(workload, 4);
     const auto callerSamplerRequirements = callerSamplerImage.requirements().asImage();
     EXPECT_EQ(callerSamplerImage.name(), "caller_sampler_image");
     EXPECT_TRUE(callerSamplerRequirements.isSampled());
@@ -169,7 +170,7 @@ TEST(StandaloneComputeWorkload, RejectsInvalidPublicInspectionIndexes) {
 TEST(StandaloneComputeWorkload, RejectsMismatchedResourceRequirementViews) {
     auto workload = Workload::fromComputeShader(makeAddInt32BuffersDescription());
 
-    const auto requirements = workload.resource(0).requirements();
+    const auto requirements = getResource(workload, 0).requirements();
 
     EXPECT_NO_THROW((void)requirements.asBuffer());
     EXPECT_THROW((void)requirements.asTensor(), std::runtime_error);

@@ -6,6 +6,7 @@
 #include "internal/utils.hpp"
 #include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
+#include "test_workload.hpp"
 
 #include "mlworkloadlib/session.hpp"
 #include "mlworkloadlib_utils/mapped_device_memory.hpp"
@@ -163,9 +164,9 @@ TEST_F(OpticalFlowSession, BindsTemplateAndSearchInForwardDirection) {
     ASSERT_SUCCESS(session.configure());
 
     using Role = OpticalFlowRole;
-    const auto input = workload.resource(Role::TemplateImage);
-    const auto search = workload.resource(Role::SearchImage);
-    const auto flow = workload.resource(Role::OutputFlow);
+    const auto input = getResource(workload, Role::TemplateImage);
+    const auto search = getResource(workload, Role::SearchImage);
+    const auto flow = getResource(workload, Role::OutputFlow);
     const auto templateImage = context.createImage(input);
     const auto searchImage = context.createImage(search);
     const auto flowImage = context.createImage(flow);

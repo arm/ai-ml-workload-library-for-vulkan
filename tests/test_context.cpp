@@ -4,6 +4,7 @@
  */
 
 #include "standalone_compute/test_standalone_compute_utils.hpp"
+#include "test_workload.hpp"
 
 #include "mlworkloadlib/context.hpp"
 #include "mlworkloadlib/workload.hpp"
@@ -18,6 +19,7 @@
 namespace {
 
 using namespace mlsdk::workloadlib;
+using test::getResource;
 
 static_assert(!std::is_move_assignable_v<RuntimeAllocation>);
 static_assert(std::is_move_assignable_v<TensorAllocation>);
@@ -55,7 +57,7 @@ TEST_F(ComputeOnlyContextTest, AllocatesBufferAndImage) {
     auto workload = Workload::fromComputeShader(std::move(description));
     auto context = Context::create(requirements_);
 
-    auto buffer = context.createBuffer(workload.resource(0));
+    auto buffer = context.createBuffer(getResource(workload, 0));
     const auto bufferHandle = buffer.handle();
     const auto bufferMemory = buffer.memory().memory;
     EXPECT_NE(bufferHandle, nullptr);
@@ -67,7 +69,7 @@ TEST_F(ComputeOnlyContextTest, AllocatesBufferAndImage) {
     EXPECT_EQ(buffer.handle(), nullptr); // NOLINT(bugprone-use-after-move): verify the moved-from state.
     EXPECT_EQ(buffer.memory().memory, nullptr);
 
-    auto image = context.createImage(workload.resource(3));
+    auto image = context.createImage(getResource(workload, 3));
     const auto imageHandle = image.handle();
     const auto imageMemory = image.memory().memory;
     const auto imageView = image.binding().imageView;

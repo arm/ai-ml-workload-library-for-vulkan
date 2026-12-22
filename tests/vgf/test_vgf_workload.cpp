@@ -7,6 +7,7 @@
 #include "mlworkloadlib/workload.hpp"
 #include "test_spirv_utils.hpp"
 #include "test_vgf_utils.hpp"
+#include "test_workload.hpp"
 
 #include "vgf-utils/model_interface.hpp"
 #include "vgf-utils/temp_folder.hpp"
@@ -75,7 +76,7 @@ TEST(VgfWorkload, ImportsMetadataFromFourByteAlignedStorage) {
         auto *bytes = reinterpret_cast<std::byte *>(storage.data()) + offset;
         std::memcpy(bytes, data.data(), data.size());
         const auto workload = Workload::fromVGF({bytes, data.size()});
-        const auto requirements = workload.resource(0).requirements().asTensor();
+        const auto requirements = getResource(workload, 0).requirements().asTensor();
         ASSERT_EQ(requirements.shape().size(), 1u);
         EXPECT_EQ(requirements.shape()[0], 4);
         ASSERT_EQ(requirements.stride().size(), 1u);
@@ -138,7 +139,7 @@ TEST(VgfWorkload, DerivesTensorUsageFromSegmentAccesses) {
             }
         });
         const auto workload = Workload::fromVGF(asVgfBytes(data));
-        const auto resource = workload.resource(0);
+        const auto resource = getResource(workload, 0);
         EXPECT_EQ(resource.requirements().asTensor().usage(), expected);
         // An unused peer must not add an otherwise unnecessary extension requirement.
         ASSERT_EQ(resource.aliasPeerCount(), 1u);
@@ -238,7 +239,7 @@ TEST(VgfWorkload, DecodesPublicExecutablesBindingsResourcesAndDispatch) {
     EXPECT_EQ(outputBinding.resourceIndex, 1);
     EXPECT_EQ(outputBinding.access, ResourceAccess::Write);
 
-    const auto input = workload.resource(0);
+    const auto input = getResource(workload, 0);
     EXPECT_EQ(input.access(), ResourceAccess::Read);
     EXPECT_EQ(input.requirements().kind(), ResourceKind::StorageBuffer);
     EXPECT_EQ(input.requirements().descriptorType(), vk::DescriptorType::eStorageBuffer);
@@ -246,7 +247,7 @@ TEST(VgfWorkload, DecodesPublicExecutablesBindingsResourcesAndDispatch) {
     EXPECT_EQ(input.requirements().byteSize(), 16);
     EXPECT_FALSE(input.requirements().participatesInAliasing());
 
-    const auto output = workload.resource(1);
+    const auto output = getResource(workload, 1);
     EXPECT_EQ(output.access(), ResourceAccess::Write);
     EXPECT_EQ(output.requirements().kind(), ResourceKind::StorageBuffer);
     EXPECT_EQ(output.requirements().format(), vk::Format::eR32Sint);
@@ -286,15 +287,15 @@ TEST(VgfWorkload, VgfInterfaceResourceOrderMatchesPublicResources) {
     const auto outputIndex = modelInterface.outputs[0].inputOutputIndex;
     EXPECT_EQ(modelInterface.inputs[0].bindingSlot.mBinding, 99);
     EXPECT_EQ(unusedInputIndex, 2);
-    EXPECT_EQ(workload.resource(unusedInputIndex).requirements().elementCount(), 8);
+    EXPECT_EQ(getResource(workload, unusedInputIndex).requirements().elementCount(), 8);
     EXPECT_EQ(modelInterface.inputs[1].bindingSlot.mBinding, 17);
     EXPECT_EQ(inputIndex, 0);
-    EXPECT_EQ(workload.resource(inputIndex).requirements().elementCount(), 4);
+    EXPECT_EQ(getResource(workload, inputIndex).requirements().elementCount(), 4);
     EXPECT_EQ(modelInterface.inputs[2].bindingSlot.mBinding, 18);
     EXPECT_EQ(modelInterface.inputs[2].inputOutputIndex, inputIndex);
     EXPECT_EQ(modelInterface.outputs[0].bindingSlot.mBinding, 17);
     EXPECT_EQ(outputIndex, 1);
-    EXPECT_EQ(workload.resource(outputIndex).requirements().elementCount(), 16);
+    EXPECT_EQ(getResource(workload, outputIndex).requirements().elementCount(), 16);
 
     const TempFolder tempFolder("mlworkloadlib_vgf_model_interface");
     const auto path = tempFolder.relative("mapping.vgf");
@@ -303,7 +304,7 @@ TEST(VgfWorkload, VgfInterfaceResourceOrderMatchesPublicResources) {
         file.write(data.data(), static_cast<std::streamsize>(data.size()));
     }
     auto fileWorkload = Workload::fromVGF(path);
-    EXPECT_EQ(fileWorkload.resource(outputIndex).requirements().elementCount(), 16);
+    EXPECT_EQ(getResource(fileWorkload, outputIndex).requirements().elementCount(), 16);
 }
 
 TEST(VgfWorkload, ExposesOriginalPushConstantRangeEndsPerExecutable) {
@@ -372,7 +373,7 @@ TEST(VgfWorkload, DecodesFileBackedImageSamplerAndHidesConstants) {
     EXPECT_EQ(imageBinding.kind, ResourceKind::Image);
     EXPECT_EQ(imageBinding.descriptorType, vk::DescriptorType::eCombinedImageSampler);
 
-    const auto image = workload.resource(0);
+    const auto image = getResource(workload, 0);
     EXPECT_EQ(image.requirements().kind(), ResourceKind::Image);
     EXPECT_EQ(image.requirements().format(), vk::Format::eR8G8B8A8Unorm);
     EXPECT_EQ(image.requirements().byteSize(), 60);
@@ -397,8 +398,8 @@ TEST(VgfWorkload, DecodesHwcImageExtent) {
 
     const auto workload = Workload::fromVGF(asVgfBytes(data));
 
-    EXPECT_EQ(workload.resource(0).requirements().byteSize(), 60);
-    EXPECT_EQ(workload.resource(0).requirements().asImage().extent(), vk::Extent3D(5, 3, 1));
+    EXPECT_EQ(getResource(workload, 0).requirements().byteSize(), 60);
+    EXPECT_EQ(getResource(workload, 0).requirements().asImage().extent(), vk::Extent3D(5, 3, 1));
 }
 
 TEST(VgfWorkload, ReportsAliasedImageUsageForSelectedTiling) {
@@ -416,7 +417,7 @@ TEST(VgfWorkload, ReportsAliasedImageUsageForSelectedTiling) {
     });
 
     const auto workload = Workload::fromVGF(asVgfBytes(data));
-    const auto requirements = workload.resource(0).requirements().asImage();
+    const auto requirements = getResource(workload, 0).requirements().asImage();
     const auto aliasedUsage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eStorage;
     EXPECT_EQ(requirements.usage(vk::ImageTiling::eLinear), aliasedUsage);
     EXPECT_EQ(requirements.usage(vk::ImageTiling::eOptimal), aliasedUsage | vk::ImageUsageFlagBits::eTensorAliasingARM);
@@ -436,7 +437,7 @@ TEST(VgfWorkload, DecodesImageWithoutSamplerConfigRequiresSamplerBinding) {
     auto workload = Workload::fromVGF(asVgfBytes(data));
 
     ASSERT_EQ(workload.resourceCount(), 1);
-    const auto image = workload.resource(0);
+    const auto image = getResource(workload, 0);
     EXPECT_TRUE(image.requirements().asImage().isSampled());
     EXPECT_FALSE(image.requirements().asImage().hasRuntimeSampler());
     EXPECT_TRUE(image.requirements().asImage().requiresSamplerBinding());
@@ -461,7 +462,7 @@ TEST(VgfWorkload, DecodesImagesWithUnresolvedDimensions) {
         });
 
         const auto workload = Workload::fromVGF(asVgfBytes(data));
-        const auto requirements = workload.resource(0).requirements();
+        const auto requirements = getResource(workload, 0).requirements();
         EXPECT_EQ(requirements.elementCount(), 0);
         EXPECT_EQ(requirements.byteSize(), 0);
         EXPECT_THROW((void)requirements.asImage().extent(), std::runtime_error);
@@ -486,10 +487,10 @@ TEST(VgfWorkload, DecodesPublicResourceAliasRequirements) {
     auto workload = Workload::fromVGF(asVgfBytes(data));
 
     ASSERT_EQ(workload.resourceCount(), 2);
-    EXPECT_FALSE(workload.resource(0).requirements().participatesInAliasing());
-    EXPECT_FALSE(workload.resource(0).requirements().requiresBoundMemoryInfo());
-    EXPECT_TRUE(workload.resource(1).requirements().participatesInAliasing());
-    EXPECT_TRUE(workload.resource(1).requirements().requiresBoundMemoryInfo());
+    EXPECT_FALSE(getResource(workload, 0).requirements().participatesInAliasing());
+    EXPECT_FALSE(getResource(workload, 0).requirements().requiresBoundMemoryInfo());
+    EXPECT_TRUE(getResource(workload, 1).requirements().participatesInAliasing());
+    EXPECT_TRUE(getResource(workload, 1).requirements().requiresBoundMemoryInfo());
 }
 
 /*******************************************************************************
@@ -542,7 +543,7 @@ TEST(VgfWorkload, AcceptsResourceByteSizeNearDeviceSizeLimit) {
             [&](Encoder &encoder) { encoder.AddInputResource(descriptorType, VK_FORMAT_R32_SINT, {2}, {max}); });
 
         const auto workload = Workload::fromVGF(asVgfBytes(data));
-        EXPECT_EQ(workload.resource(0).requirements().byteSize(), static_cast<vk::DeviceSize>(max) + 4);
+        EXPECT_EQ(getResource(workload, 0).requirements().byteSize(), static_cast<vk::DeviceSize>(max) + 4);
     }
 }
 
@@ -596,7 +597,7 @@ TEST(VgfWorkload, ReportsScaledTensorAndConstantRequirements) {
         auto workload = Workload::fromVGF(asVgfBytes(data));
         ASSERT_EQ(workload.resourceCount(), 1u);
         EXPECT_EQ(workload.executable(0).interfaceDescriptorBindingCount(), 1u);
-        const auto requirements = workload.resource(0).requirements();
+        const auto requirements = getResource(workload, 0).requirements();
         EXPECT_EQ(requirements.format(), vk::Format::eR8SfloatFpencodingFloat8E4M3ARM);
         const auto tensor = requirements.asTensor();
         ASSERT_EQ(tensor.blockShape().size(), 1u);
@@ -633,7 +634,7 @@ TEST(VgfWorkload, PreservesUnresolvedScaledTensorDimensions) {
             encoder.AddSegmentInfo(module, "graph", {set}, {binding}, {}, noGraphConstants);
         });
         const auto workload = Workload::fromVGF(asVgfBytes(data));
-        const auto requirements = workload.resource(0).requirements();
+        const auto requirements = getResource(workload, 0).requirements();
         EXPECT_EQ(requirements.elementCount(), 0u);
         EXPECT_EQ(requirements.byteSize(), 0u);
         const auto scaleShape = requirements.asTensor().scaleShape();

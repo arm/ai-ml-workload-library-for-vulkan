@@ -9,6 +9,7 @@
 #include "test_spirv_utils.hpp"
 #include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
+#include "test_workload.hpp"
 
 #include "mlworkloadlib/context.hpp"
 #include "mlworkloadlib/session.hpp"
@@ -146,7 +147,7 @@ class TensorPlaneCalls {
 TEST_F(ScaledRuntimeAllocationTest, AllocatesBothPlanesAndPreservesMoves) {
     auto workload = scaledTensorWorkload();
     auto context = Context::create(requirements_);
-    auto input = context.createTensor(workload.resource(0));
+    auto input = context.createTensor(getResource(workload, 0));
     ASSERT_EQ(input.planeCount(), 2u);
     EXPECT_THROW((void)input.memory(), std::runtime_error);
     EXPECT_NE(input.planeMemory(0).memory, input.planeMemory(1).memory);
@@ -162,7 +163,7 @@ TEST_F(ScaledRuntimeAllocationTest, AllocatesBothPlanesAndPreservesMoves) {
     const auto scaleMemory = input.planeMemory(1).memory;
     TensorAllocation moved(std::move(input));
     EXPECT_EQ(input.planeCount(), 0u); // NOLINT(bugprone-use-after-move): verify moved-from state.
-    auto assigned = context.createTensor(workload.resource(1));
+    auto assigned = context.createTensor(getResource(workload, 1));
     EXPECT_EQ(assigned.planeCount(), 2u);
     assigned = std::move(moved);
     EXPECT_EQ(assigned.planeCount(), 2u);
@@ -180,7 +181,7 @@ TEST_F(ScaledRuntimeAllocationTest, FailedSecondPlaneBindReleasesBothAllocations
     TensorPlaneCalls calls(context.contextView().device);
     calls.failSecondBind = true;
 
-    EXPECT_THROW((void)context.createTensor(workload.resource(0)), vk::SystemError);
+    EXPECT_THROW((void)context.createTensor(getResource(workload, 0)), vk::SystemError);
     EXPECT_EQ(calls.queries, (std::vector<uint32_t>{0, 1}));
     EXPECT_EQ(calls.binds, (std::vector<uint32_t>{0, 1}));
     EXPECT_EQ(calls.releases, (std::vector<char>{'T', 'M', 'M'}));
