@@ -19,6 +19,24 @@
 #include <utility>
 
 namespace mlsdk::workloadlib::detail {
+
+Status vulkanStatus(vk::Result result) noexcept {
+    switch (result) {
+    case vk::Result::eSuccess:
+        return Status::Success;
+    case vk::Result::ePipelineCompileRequired:
+        return Status::CompilationRequired;
+    case vk::Result::eErrorOutOfHostMemory:
+        return Status::OutOfHostMemory;
+    case vk::Result::eErrorOutOfDeviceMemory:
+        return Status::OutOfDeviceMemory;
+    case vk::Result::eErrorDeviceLost:
+        return Status::DeviceLost;
+    default:
+        return Status::VulkanError;
+    }
+}
+
 namespace {
 
 Status checkedDeviceSizeAdd(vk::DeviceSize lhs, vk::DeviceSize rhs, vk::DeviceSize &output) noexcept {

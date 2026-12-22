@@ -4,6 +4,7 @@
  */
 
 #include "internal/utils.hpp"
+#include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 
 #include "mlworkloadlib/session.hpp"
@@ -159,7 +160,7 @@ TEST_F(OpticalFlowSession, BindsTemplateAndSearchInForwardDirection) {
     auto context = wrappedContext();
     auto workload = Workload::fromOpticalFlow(description);
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
 
     using Role = OpticalFlowRole;
     const auto input = workload.resource(Role::TemplateImage);

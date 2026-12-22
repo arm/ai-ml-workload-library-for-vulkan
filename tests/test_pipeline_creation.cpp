@@ -5,6 +5,7 @@
 #include "test_pipeline_creation.hpp"
 #include "standalone_compute/test_standalone_compute_utils.hpp"
 #include "standalone_data_graph/test_standalone_data_graph_utils.hpp"
+#include "test_status.hpp"
 #include "test_vulkan_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -35,7 +36,7 @@ TEST_P(PipelineCreationTest, PipelineCreationFailureCleansUpReturnedHandle) {
         EXPECT_EQ(pipeline, hook.calls[0].pipeline);
     });
     Session session(context, workload);
-    EXPECT_THROW(session.configure(), vk::OutOfHostMemoryError);
+    EXPECT_EQ(session.configure(), Status::OutOfHostMemory);
     EXPECT_EQ(hook.calls.size(), 1u);
     EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
 }
@@ -46,37 +47,55 @@ TEST_P(PipelineCreationTest, CompileRequiredAllowsRetry) {
     for (const bool policy : {false, true}) {
         SCOPED_TRACE(::testing::Message() << "failOnCompileRequired=" << policy);
         PipelineCreationHook hook(device);
+        // The Vulkan dispatcher reads both fields through the registered pipeline creation hook.
+        // cppcheck-suppress unreadVariable
         hook.result = VK_PIPELINE_COMPILE_REQUIRED;
+        // cppcheck-suppress unreadVariable
+        hook.failAt = 1;
         EXPECT_CALL(hook.pipelineDestroyed, Call(testing::_)).Times(1);
         SessionOptions options;
         options.failOnCompileRequired = policy;
         CompiledExecution compiled(context, workload, options);
-        {
-            Session failed(context, workload, compiled);
-            try {
-                failed.configure();
-                ADD_FAILURE() << "Compile-required result was accepted";
-            } catch (const vk::SystemError &error) {
-                EXPECT_EQ(error.code(), vk::make_error_code(vk::Result::ePipelineCompileRequired));
-            }
-        }
+        Session session(context, workload, compiled);
+        EXPECT_EQ(session.configure(), Status::CompilationRequired);
         ASSERT_EQ(hook.calls.size(), 1u);
         EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
         EXPECT_CALL(hook.pipelineDestroyed, Call(testing::_)).Times(0);
         EXPECT_EQ(hook.calls[0].failOnCompileRequired, policy);
-        {
-            // The Vulkan callback reads this result through the registered hook during retry.configure().
-            // cppcheck-suppress unreadVariable
-            hook.result = VK_SUCCESS;
-            Session retry(context, workload, compiled);
-            ASSERT_NO_THROW(retry.configure());
-        }
+        ASSERT_SUCCESS(session.configure());
+        EXPECT_EQ(session.configure(), Status::InvalidState);
         ASSERT_EQ(hook.calls.size(), 2u);
         EXPECT_EQ(hook.calls[1].failOnCompileRequired, policy);
         // Successful pipelines belong to the shared compiled state, not the Session.
         EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&hook.pipelineDestroyed));
         EXPECT_CALL(hook.pipelineDestroyed, Call(hook.calls[1].pipeline)).Times(1);
     }
+}
+
+TEST_P(PipelineCreationTest, FenceCreationFailureLeavesConfigurationRetryable) {
+    auto context = wrappedContext();
+    auto workload = makeWorkload();
+    PipelineCreationHook pipelines(device);
+    CompiledExecution compiled(context, workload, {});
+    Session session(context, workload, compiled);
+    const auto executable = workload.executable(0);
+    session.setExecutableOptions(executable, {});
+    EXPECT_CALL(pipelines.pipelineDestroyed, Call(testing::_)).Times(1);
+    {
+        ScopedDispatcherHook<PFN_vkCreateFence> failFence(
+            device, &vk::raii::detail::DeviceDispatcher::vkCreateFence,
+            +[](VkDevice, const VkFenceCreateInfo *, const VkAllocationCallbacks *, VkFence *) {
+                return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+            });
+        EXPECT_EQ(session.configure(), Status::OutOfDeviceMemory);
+    }
+    EXPECT_TRUE(testing::Mock::VerifyAndClearExpectations(&pipelines.pipelineDestroyed));
+    EXPECT_THROW(session.createBindingSet(), std::runtime_error);
+    EXPECT_NO_THROW(session.setExecutableOptions(executable, {}));
+
+    EXPECT_CALL(pipelines.pipelineDestroyed, Call(testing::_)).Times(1);
+    ASSERT_SUCCESS(session.configure());
+    EXPECT_EQ(pipelines.calls.size(), 2u);
 }
 
 TEST_P(PipelineCreationTest, PipelineCacheSelection) {
@@ -104,7 +123,7 @@ TEST_P(PipelineCreationTest, PipelineCacheSelection) {
         if (testCase.executableOptions) {
             session.setExecutableOptions(workload.executable(0), *testCase.executableOptions);
         }
-        ASSERT_NO_THROW(session.configure());
+        ASSERT_SUCCESS(session.configure());
         ASSERT_EQ(hook.calls.size(), 1u);
         EXPECT_EQ(hook.calls[0].cache,
                   testCase.expectedCache ? static_cast<VkPipelineCache>(**testCase.expectedCache) : VK_NULL_HANDLE);
@@ -123,11 +142,11 @@ TEST_P(PipelineCreationTest, ExecutableOptionsFreezeAfterCompilation) {
     pending.setExecutableOptions(executable, {});
     Session creator(context, workload, compiled);
     creator.setExecutableOptions(executable, {});
-    ASSERT_NO_THROW(creator.configure());
+    ASSERT_SUCCESS(creator.configure());
     EXPECT_THROW(creator.setExecutableOptions(executable, {}), std::runtime_error);
     Session reuse(context, workload, compiled);
     EXPECT_THROW(reuse.setExecutableOptions(executable, {}), std::runtime_error);
-    EXPECT_THROW(pending.configure(), std::runtime_error);
+    EXPECT_EQ(pending.configure(), Status::InvalidWorkload);
     EXPECT_THROW(pending.setExecutableOptions(executable, {}), std::runtime_error);
     EXPECT_EQ(hook.calls.size(), 1u);
 }
@@ -148,7 +167,7 @@ TEST_P(PipelineCreationTest, PipelineFeedbackCollectionFollowsOptions) {
         Session session(context, workload, options);
         const auto executable = workload.executable(0);
         EXPECT_FALSE(session.pipelineCreationReport(executable));
-        ASSERT_NO_THROW(session.configure());
+        ASSERT_SUCCESS(session.configure());
         ASSERT_EQ(hook.calls.size(), 1u);
         const auto &call = hook.calls[0];
         EXPECT_FALSE(call.failOnCompileRequired);
@@ -186,13 +205,13 @@ TEST_P(PipelineCreationTest, PipelineReportsSurviveCreatorDestructionAndReuse) {
     const auto executable = workload.executable(0);
     {
         Session creator(context, workload, compiled);
-        ASSERT_NO_THROW(creator.configure());
+        ASSERT_SUCCESS(creator.configure());
     }
 
     Session reuse(context, workload, compiled);
     ASSERT_TRUE(reuse.pipelineCreationReport(executable));
     EXPECT_EQ(reuse.pipelineCreationReport(executable)->pipelineFeedback.duration, 123u);
-    ASSERT_NO_THROW(reuse.configure());
+    ASSERT_SUCCESS(reuse.configure());
     ASSERT_TRUE(reuse.pipelineCreationReport(executable));
     EXPECT_EQ(reuse.pipelineCreationReport(executable)->pipelineFeedback.duration, 123u);
     ASSERT_EQ(hook.calls.size(), 1u);

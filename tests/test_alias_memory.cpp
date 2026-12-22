@@ -278,7 +278,7 @@ TEST_P(ImplicitBarrierSession, RecordsDependencyAccordingToProducerSetting) {
     auto workload = builder.finish();
     auto context = wrappedContext();
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     const Tensor inputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 16, 16, 16});
     const Tensor aliasTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
     const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, {1, 4, 4, 16});
@@ -335,7 +335,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesBufferAndImagePeerRequirements) {
         Session session(context, workload);
         const auto resource = workload.resource(0);
         EXPECT_THROW(session.setTensorStrides(resource.aliasPeer(0), {16, 4, 1}), std::runtime_error);
-        session.configure();
+        ASSERT_SUCCESS(session.configure());
         const auto queried = session.aliasPeerMemoryRequirements(resource.aliasPeer(0));
         if (image) {
             const auto allocation = context.createImage(resource, session.imageTiling(resource));
@@ -362,7 +362,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesAndExecutesEachPeerWithItsOwnStridesAndP
     for (uint32_t i = 0; i < strides.size(); ++i) {
         session.setTensorStrides(resource.aliasPeer(i), strides[i]);
     }
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     std::array<vk::DeviceSize, 2> offsets{};
     vk::DeviceSize size = 4096;
     uint32_t memoryTypes = UINT32_MAX;
@@ -414,7 +414,7 @@ TEST_F(AliasMemoryExecutionTest, RejectsInvalidBackingAndCanRetryWithUpdatedBind
     auto workload = makeTensorAliasWorkload();
     auto context = wrappedContext();
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     const auto resource = workload.resource(1);
     const auto peer = resource.aliasPeer(0);
     const auto requirements = session.aliasPeerMemoryRequirements(peer).memory;
@@ -476,13 +476,13 @@ TEST_F(AliasMemoryExecutionTest, ChecksLayoutOverridesAcrossSharedSessions) {
     EXPECT_THROW((void)first.aliasPeerMemoryRequirements(peer), std::runtime_error);
     first.setTensorStrides(peer, {1024, 256, 16, 1});
     EXPECT_THROW(first.setTensorStrides(peer, {15, 4, 1}), std::runtime_error);
-    first.configure();
+    ASSERT_SUCCESS(first.configure());
     EXPECT_THROW(first.setTensorStrides(peer, {2048, 512, 16, 1}), std::runtime_error);
     Session matching(context, workload, compiled);
     matching.setTensorStrides(peer, {1024, 256, 16, 1});
-    EXPECT_NO_THROW(matching.configure());
+    ASSERT_SUCCESS(matching.configure());
     Session different(context, workload, compiled);
-    EXPECT_THROW(different.configure(), std::runtime_error);
+    EXPECT_EQ(different.configure(), Status::InvalidWorkload);
     EXPECT_THROW(different.setTensorStrides(peer, {2048, 512, 16, 1}), std::runtime_error);
     const auto other = makeTensorAliasWorkload();
     const auto foreign = other.resource(1).aliasPeer(0);
@@ -496,7 +496,7 @@ TEST_F(AliasMemoryExecutionTest, QueriesDedicatedHintsAndRejectsIncompatiblePeer
     auto workload = makeTensorAliasWorkload(2);
     auto context = wrappedContext();
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     const auto peer = workload.resource(1).aliasPeer(0);
     const auto requirements = session.aliasPeerMemoryRequirements(peer).memory;
     const Tensor input(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
@@ -561,10 +561,11 @@ TEST_F(AliasMemoryExecutionTest, RequiresCallerOwnedImagesForLinearTensorAliases
         Session session(context, workload);
         if (!internalImage) {
             session.setImageTiling(workload.resource(0), vk::ImageTiling::eLinear);
-            EXPECT_NO_THROW(session.configure());
+            ASSERT_SUCCESS(session.configure());
         } else {
-            EXPECT_THAT([&] { session.configure(); },
-                        ::testing::ThrowsMessage<std::runtime_error>(::testing::HasSubstr("caller-owned image")));
+            std::string diagnostic;
+            EXPECT_EQ(session.configure(&diagnostic), Status::InvalidWorkload);
+            EXPECT_THAT(diagnostic, ::testing::HasSubstr("caller-owned image"));
         }
     }
 }

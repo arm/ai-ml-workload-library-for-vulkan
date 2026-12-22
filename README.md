@@ -123,9 +123,10 @@ languages it cannot handle.
 
 Keep the callback and its context alive while sessions can compile, and
 synchronize context shared between sessions. Callbacks must not propagate
-exceptions. Failed compilation diagnostics are included in the configuration
-exception; successful diagnostics are reserved for future logging. Sessions
-reusing compiled pipelines do not invoke the compiler again.
+exceptions. Failed compilation diagnostics are available through the optional
+diagnostic output of `Session::configure()`. Successful diagnostics are reserved
+for future logging. Sessions reusing compiled pipelines do not invoke the
+compiler again.
 
 ## Documentation
 

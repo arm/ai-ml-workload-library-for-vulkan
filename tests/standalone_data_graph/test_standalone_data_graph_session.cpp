@@ -203,7 +203,7 @@ TEST_F(ScaledTensorSessionExecutionTest, ForwardsOneLogicalScaledDescriptionPerG
         }
     };
     Session session(context, workload);
-    EXPECT_THROW(session.configure(), vk::SystemError);
+    EXPECT_EQ(session.configure(), Status::VulkanError);
     ASSERT_EQ(hook.calls.size(), 1u);
 }
 
@@ -211,7 +211,7 @@ TEST_F(ScaledTensorSessionExecutionTest, ValidatesCallerOwnedScaledTensorBinding
     const auto workload = Workload::fromDataGraph(makeScaledPassthroughDescription());
     auto context = wrappedContext();
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
 
     // Model larger requirements for the input's extra usage, during allocation and preparation.
     ScaledTensorRequirementsHook hook(device);
@@ -294,13 +294,13 @@ TEST_P(ScaledGraphConstantSubmissionTest, SubmitsScaledConstantPlanes) {
         EXPECT_EQ(scaled->pPlaneDescriptions[1].format, VK_FORMAT_R8_UFLOAT_FPENCODING_FLOAT8UNSIGNEDE8M0_ARM);
     };
     Session session(context, workload);
-    EXPECT_THROW(session.configure(), vk::SystemError);
+    EXPECT_EQ(session.configure(), Status::VulkanError);
     ASSERT_EQ(hook.calls.size(), 1u);
 
     description.constants.back().size -= 1;
     auto truncated = Workload::fromDataGraph(std::move(description));
     Session truncatedSession(context, truncated);
-    EXPECT_THROW(truncatedSession.configure(), std::runtime_error);
+    EXPECT_EQ(truncatedSession.configure(), Status::InvalidWorkload);
     EXPECT_EQ(hook.calls.size(), 1u);
 }
 
@@ -359,7 +359,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkload) {
     outputTensor.fill(0, outputTensor.numElements());
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -388,7 +388,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RejectsSourceWithoutReplacingGra
             source.source = "void main() {}";
             EXPECT_EQ(session.bindModule(target, std::move(source)), Status::InvalidArgument);
         }
-        session.configure();
+        ASSERT_SUCCESS(session.configure());
     };
     checkReplacement(workload.executable(0));
     checkReplacement(workload.placeholderModule(0));
@@ -412,7 +412,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, ExecutableModuleReplacementUsesW
     auto context = wrappedContext();
     Session session(context, workload);
     ASSERT_SUCCESS(session.bindModule(workload.executable(0), std::move(implementation)));
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     const std::vector<int64_t> inputShape = {1, 16, 16, 16};
     const Tensor input(physicalDevice, device, vk::Format::eR8Sint, inputShape);
     const Tensor output(physicalDevice, device, vk::Format::eR8Sint, {1, 8, 8, 16});
@@ -446,7 +446,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithPipeline
     outputTensor.fill(0, outputTensor.numElements());
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(1), TensorBindingInfo{*outputTensor.tensor}));
@@ -467,7 +467,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RejectNeuralStatisticsForProtect
     options.neuralStatistics.emplace();
     Session session(context, workload, options);
 
-    EXPECT_THROW(session.configure(), std::runtime_error);
+    EXPECT_EQ(session.configure(), Status::InvalidWorkload);
 }
 
 TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithPipelineSpecializationConstants) {
@@ -495,7 +495,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithPipeline
             session.setSpecializationInfo(workload.executable(0),
                                           makeArshiftSpecBoolDescription(!round).pipeline.specializationInfo);
         }
-        session.configure();
+        EXPECT_EQ(session.configure(), Status::Success);
         EXPECT_EQ(session.specializationInfo(workload.executable(0)).data,
                   makeBoolSpecializationConstantData(isOverride ? !round : round));
         EXPECT_EQ(workload.executable(0).specializationInfo().data, makeBoolSpecializationConstantData(round));
@@ -533,7 +533,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWorkloadWithRuntimeC
     utils::writeDeviceMemory(contextView.device, outputTensor.memory(),
                              std::vector<int8_t>(Tensor::numElements(outputShape), 0));
 
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(
@@ -582,7 +582,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunAddConstantInputWithRuntimeCr
     utils::writeDeviceMemory(contextView.device, outputTensor.memory(),
                              std::vector<float>(Tensor::numElements(tensorShape), 0));
 
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(
@@ -615,7 +615,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RecordAddConstantInputWithCaller
                              std::vector<float>(Tensor::numElements(tensorShape), 0));
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0),
@@ -670,7 +670,7 @@ TEST_P(ScaledGraphConstantExecutionTest, RunsConv2dWithScaledWeights) {
     utils::writeDeviceMemory(device, boundMemoryInfo(outputTensor), std::vector<float>{0.0F});
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0),
                                        TensorBindingInfo{*inputTensor.tensor, boundMemoryInfo(inputTensor)}));
@@ -706,7 +706,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RecordDataGraphWorkload) {
     outputTensor.fill(0, outputTensor.numElements());
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -729,7 +729,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphRepeatedDifferentInp
     const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, outputShape);
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -755,7 +755,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RecordDataGraphRepeatedDifferent
     const Tensor outputTensor(physicalDevice, device, vk::Format::eR8Sint, outputShape);
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
     ASSERT_SUCCESS(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}));
@@ -795,7 +795,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, PrepareMultipleExecutionsFromOne
     secondOutputTensor.fill(0, secondOutputTensor.numElements());
 
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
 
     auto firstBindings = session.createBindingSet();
     ASSERT_EQ(workload.resourceCount(), 2);
@@ -833,14 +833,14 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunTwoSessionsWithSharedCompiled
     secondOutputTensor.fill(0, secondOutputTensor.numElements());
 
     Session firstSession(context, workload, compiledExecution);
-    firstSession.configure();
+    ASSERT_SUCCESS(firstSession.configure());
     auto firstBindings = firstSession.createBindingSet();
     ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(0), TensorBindingInfo{*firstInputTensor.tensor}));
     ASSERT_SUCCESS(firstBindings.bindTensor(workload.resource(1), TensorBindingInfo{*firstOutputTensor.tensor}));
     auto firstExecution = firstSession.prepare(firstBindings);
 
     Session secondSession(context, workload, compiledExecution);
-    secondSession.configure();
+    ASSERT_SUCCESS(secondSession.configure());
     auto secondBindings = secondSession.createBindingSet();
     ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(0), TensorBindingInfo{*secondInputTensor.tensor}));
     ASSERT_SUCCESS(secondBindings.bindTensor(workload.resource(1), TensorBindingInfo{*secondOutputTensor.tensor}));
@@ -875,7 +875,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWithBorrowedConstant
         outputTensor.fill(0, outputTensor.numElements());
 
         Session session(context, workload);
-        session.configure();
+        EXPECT_EQ(session.configure(), Status::Success);
         auto bindings = session.createBindingSet();
         EXPECT_EQ(workload.resourceCount(), 2);
         EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
@@ -916,7 +916,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RunDataGraphWithSparseBorrowedCo
         outputTensor.fill(0, outputTensor.numElements());
 
         Session session(context, workload);
-        session.configure();
+        EXPECT_EQ(session.configure(), Status::Success);
         auto bindings = session.createBindingSet();
         EXPECT_EQ(workload.resourceCount(), 2);
         EXPECT_EQ(bindings.bindTensor(workload.resource(0), TensorBindingInfo{*inputTensor.tensor}), Status::Success);
@@ -938,7 +938,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, RejectsNullTensorHandle) {
     auto workload = Workload::fromDataGraph(makeMaxpoolDescription());
     auto context = wrappedContext();
     Session session(context, workload);
-    session.configure();
+    ASSERT_SUCCESS(session.configure());
     auto bindings = session.createBindingSet();
     EXPECT_EQ(bindings.bindTensor(workload.resource(0), {}), Status::InvalidArgument);
 }
@@ -993,7 +993,7 @@ TEST_F(StandaloneDataGraphSessionExecutionTest, BinaryPipelinePolicyAndFeedback)
         Session session(context, workload, options);
         ASSERT_SUCCESS(session.bindDataGraphBinary(validBinary));
         EXPECT_EQ(session.bindDataGraphBinary({}), Status::InvalidArgument);
-        EXPECT_THROW(session.configure(), vk::SystemError);
+        EXPECT_EQ(session.configure(), Status::CompilationRequired);
         ASSERT_EQ(hook.calls.size(), 1u);
         const auto &call = hook.calls[0];
         EXPECT_EQ(call.failOnCompileRequired, policy);

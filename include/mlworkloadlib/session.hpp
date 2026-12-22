@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace mlsdk::workloadlib {
@@ -103,20 +104,21 @@ class Session final {
      **************************************************************************/
 
     /**
-     * @brief Supplies or replaces code and an optional entry point before shared pipelines are compiled.
+     * @brief Supplies or replaces code and an optional entry point before the first successful configuration.
      *
      * Both bindModule overloads and bindDataGraphBinary leave prior bindings unchanged on failure.
-     * They return InvalidState after compilation, OutOfRange for invalid indices and InvalidArgument
+     * They return InvalidState once this Session or another Session sharing its CompiledExecution
+     * has successfully configured. They return OutOfRange for invalid indices and InvalidArgument
      * for incompatible targets, conflicting inputs or malformed data.
      * Both bindModule overloads return Unsupported for source code without a compiler.
      */
     Status bindModule(ExecutableView executable, ModuleImplementation implementation);
 
-    /** @brief Supplies or replaces code and an optional entry point for a placeholder before configure(). */
+    /** @brief Binds placeholder code and an optional entry point before the first successful configuration. */
     Status bindModule(PlaceholderModuleView placeholderModule, ModuleImplementation implementation);
 
     /**
-     * @brief Replaces one executable's options before shared pipeline compilation.
+     * @brief Replaces one executable's options before the first successful configuration.
      *
      * Without an override, SessionOptions::pipelineCache applies. A null override disables the application cache.
      * The cache object must remain at a stable address and its Vulkan cache must remain valid
@@ -127,20 +129,20 @@ class Session final {
     /** @brief Copies the shared creation report, or returns nullopt before publication or when disabled. */
     std::optional<PipelineCreationReport> pipelineCreationReport(ExecutableView executable) const;
 
-    /** @brief Replaces one executable's specialization map before pipeline compilation. */
+    /** @brief Replaces one executable's specialization map before the first successful configuration. */
     void setSpecializationInfo(ExecutableView executable, SpecializationInfo specialization);
 
     /** @brief Returns a copy of the pending or compiled specialization map, excluding shader defaults. */
     SpecializationInfo specializationInfo(ExecutableView executable) const;
 
-    /** @brief Replaces a compute executable's push-constant layout before shared pipeline compilation. */
+    /** @brief Replaces a compute executable's push-constant layout before the first successful configuration. */
     void setPushConstantSize(ExecutableView executable, uint32_t size);
 
     /** @brief Returns the pending or compiled largest push-constant range end, or zero for no ranges. */
     uint32_t pushConstantSize(ExecutableView executable) const;
 
     /**
-     * @brief Supplies or replaces borrowed binary bytes for one graph executable before configure().
+     * @brief Binds borrowed graph binary bytes before the first successful configuration.
      * Returns Unsupported when built without data graph binary support.
      */
     Status
@@ -167,8 +169,15 @@ class Session final {
      */
     void setTensorStrides(AliasPeerView peer, std::vector<int64_t> strides);
 
-    /** @brief Builds or reuses pipelines and layouts, then creates per-Session data graph and command objects. */
-    void configure();
+    /**
+     * @brief Configures this session and returns the result of the attempt.
+     *
+     * An optional diagnostic string is cleared on entry and may contain details
+     * on failure. A failed attempt leaves the session unconfigured and retains
+     * pending inputs for retry. Pipeline caches and caller callbacks may have
+     * side effects. A second call after success returns InvalidState.
+     */
+    Status configure(std::string *diagnostic = nullptr);
 
     /**
      * @brief Queries a peer's memory and dedicated-allocation requirements after configure().

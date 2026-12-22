@@ -25,6 +25,8 @@
   before preparing execution.
 - `Session::bindModule` and `Session::bindDataGraphBinary` now return `Status`.
   Check the result before configuring the session.
+- Session configuration returns `Status` and accepts an optional diagnostic
+  string. Failed attempts retain the pending inputs for retry.
 
 ## Version 0.12.0 – *Experimental MXFP & Executable Runtime Controls*
 
